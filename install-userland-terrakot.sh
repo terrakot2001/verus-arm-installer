@@ -43,14 +43,43 @@ grep -qi verus "$dir/help.txt" || { echo 'Unable to verify Verus CLI'; exit 1; }
 cat > "$dir/start.sh" <<EOF
 #!/usr/bin/env bash
 cd "$dir"
-exec "$miner" -a verus -o "$pool" -u "$wallet.$worker" -p x -t "$threads" >> "$dir/miner.log" 2>&1
+while [[ -f "$dir/enabled" ]]; do
+  "$miner" -a verus -o "$pool" -u "$wallet.$worker" -p x -t "$threads" >> "$dir/miner.log" 2>&1
+  sleep 30
+done
 EOF
 chmod 700 "$dir/start.sh"
+cat > "$dir/ensure-running.sh" <<'AUTOSTART'
+#!/usr/bin/env bash
+dir="$HOME/verus-primo"
+[[ -f "$dir/enabled" && -x "$dir/start.sh" ]] || exit 0
+command -v tmux >/dev/null || exit 0
+pgrep -u "$(id -u)" -x ccminer >/dev/null && exit 0
+tmux has-session -t verus-primo 2>/dev/null && exit 0
+tmux new-session -d -s verus-primo 'bash "$HOME/verus-primo/start.sh"' 2>/dev/null || true
+AUTOSTART
+chmod 700 "$dir/ensure-running.sh"
+# UserLAnd starts a login shell when opening an SSH terminal.
+# Respect existing Bash login file precedence.
+login="$HOME/.profile"
+if [[ -f "$HOME/.bash_profile" ]]; then login="$HOME/.bash_profile"
+elif [[ -f "$HOME/.bash_login" ]]; then login="$HOME/.bash_login"; fi
+for rc in "$login" "$HOME/.bashrc"; do
+  touch "$rc"
+  if ! grep -Fq '# verus-primo-autostart' "$rc"; then
+    cat >> "$rc" <<'HOOK'
+
+# verus-primo-autostart
+[ ! -x "$HOME/verus-primo/ensure-running.sh" ] || bash "$HOME/verus-primo/ensure-running.sh" >/dev/null 2>&1
+HOOK
+  fi
+done
+touch "$dir/enabled"
 tmux kill-session -t verus-primo 2>/dev/null || true
 pkill -TERM -u "$(id -u)" -x ccminer || true
 sleep 3
 if pgrep -u "$(id -u)" -x ccminer >/dev/null; then echo 'ccminer still active; stop its watchdog and retry'; exit 1; fi
-tmux new-session -d -s verus-primo "bash '$dir/start.sh'"
+bash "$dir/ensure-running.sh"
 sleep 5
 if ! tmux has-session -t verus-primo 2>/dev/null; then tail -n 40 "$dir/miner.log"; exit 1; fi
 tail -n 25 "$dir/miner.log"
