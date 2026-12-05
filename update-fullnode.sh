@@ -34,17 +34,22 @@ chmod +x "${clients[0]}" "${daemons[0]}"
 backup="/root/verus-backup-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -m 700 "$backup"
 cp -a verus verusd "$backup/"
-# Backup through RPC before shutdown. Never copy a live Berkeley DB wallet directly.
-timeout 60 ./verus backupwallet "$backup/wallet.dat" || die 'Wallet backup RPC failed; no binaries replaced'
-[[ -s $backup/wallet.dat ]] || die 'Wallet backup not found'
-chmod 600 "$backup/wallet.dat"
-echo "Backup: $backup"
+# Verus restricts backupwallet to alphanumeric names in exportdir.
+# Instead take an offline copy after a clean RPC shutdown.
+data=/root/.komodo/VRSC
+[[ -s "$data/wallet.dat" ]] || die 'Default wallet not found; inspect custom wallet/data paths before updating'
+echo "Backup directory: $backup"
 timeout 60 ./verus stop || die 'RPC stop failed; inspect daemon manually'
 for ((i=0;i<180;i++)); do
   kill -0 "$pid" 2>/dev/null || break
   sleep 1
 done
 if pgrep -x verusd >/dev/null; then die 'Daemon still running or restarted; no replacement performed'; fi
+[[ -s "$data/wallet.dat" ]] || die 'Wallet missing after shutdown'
+install -m 600 "$data/wallet.dat" "$backup/wallet.dat"
+cmp -s "$data/wallet.dat" "$backup/wallet.dat" || die 'Wallet copy verification failed'
+if [[ -f "$data/VRSC.conf" ]]; then install -m 600 "$data/VRSC.conf" "$backup/VRSC.conf"; fi
+echo "Verified offline wallet backup: $backup/wallet.dat"
 # Preserve configuration and existing blockchain directory.
 install -m 755 "${clients[0]}" .verus.new
 install -m 755 "${daemons[0]}" .verusd.new
