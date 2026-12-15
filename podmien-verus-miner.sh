@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Terra Verus ARM test.5 – eksperymentalny instalator Primo ARM Miner 1.1.1.
+# Terra Verus ARM test.6 – eksperymentalny instalator Primo ARM Miner 1.1.1.
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 PrimoLab (primolab.dev) – upstream GPL-3.0-or-later.
 # Nie modyfikuje uslug verus.service ani openport-verus.service.
@@ -171,14 +171,16 @@ systemctl cat "$SVC" > "$RUN/service-before.txt"
 journalctl -u "$SVC" -n 100 --no-pager > "$RUN/miner-before.log" || true
 # install build tools only if not all required items exist
 need=0
-for p in git make clang lld python3 libcurl4-openssl-dev libjansson-dev build-essential ca-certificates; do
+for p in git make clang-16 lld-16 python3 libcurl4-openssl-dev libjansson-dev build-essential ca-certificates; do
   [[ $(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null || true) == installed ]] || need=1
 done
 if (( need )); then
   log 'Instaluje brakujace zaleznosci kompilacji.'
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git make clang lld python3 libcurl4-openssl-dev libjansson-dev ca-certificates build-essential
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git make clang-16 lld-16 python3 libcurl4-openssl-dev libjansson-dev ca-certificates build-essential
 fi
+command -v clang-16 >/dev/null && command -v clang++-16 >/dev/null && command -v ld.lld-16 >/dev/null || fail 'Brak kompletnego toolchain LLVM 16.'
+{ clang-16 --version; clang++-16 --version; ld.lld-16 --version; } > "$RUN/toolchain.txt"
 log 'Pobieram przypiete wydanie v1.1.1 (nie master).'
 as_builder git clone --depth 1 --branch "$TAG" https://github.com/PrimoLab/primo-arm-miner.git "$BUILD/source" > "$RUN/clone.log" 2>&1 || { tail -n 20 "$RUN/clone.log"; fail 'Nie udalo sie pobrac zrodel.'; }
 as_builder git -C "$BUILD/source" rev-parse HEAD > "$RUN/upstream-commit.txt"
@@ -188,7 +190,7 @@ as_builder python3 - "$BUILD/source" "$NO_FEE" <<'PY'
 import pathlib, re, sys
 p=pathlib.Path(sys.argv[1]); nofee=sys.argv[2]=='1'
 h=p/'include/miner.h'; s=h.read_text()
-s,n=re.subn(r'(#define PACKAGE_VERSION\s+)"1\.1\.1"',r'\1"1.1.1-terra-test.5"',s)
+s,n=re.subn(r'(#define PACKAGE_VERSION\s+)"1\.1\.1"',r'\1"1.1.1-terra-test.6"',s)
 if n!=1: raise SystemExit('Unexpected upstream version definition')
 # PRIMO_LEGAL_LINE is used in help/version/startup. Keep all existing attribution.
 s,n=re.subn(r'(#define PRIMO_LEGAL_LINE\s+")',r'\1Local modified Terra test build (not endorsed by PrimoLab). ',s)
@@ -202,15 +204,18 @@ if nofee:
 PY
 as_builder git -C "$BUILD/source" diff > "$RUN/local.patch"
 # Preserve source + licensing in the unprivileged build directory and record its location.
-printf 'Source=%s\nNO_FEE=%s\nTHREADS=%s\n' "$BUILD/source" "$NO_FEE" "$THREADS" > "$RUN/settings.txt"
+printf 'Toolchain=clang-16/lld-16\nTune=cortex-a53\nRandomX=0\nSource=%s\nNO_FEE=%s\nTHREADS=%s\n' "$BUILD/source" "$NO_FEE" "$THREADS" > "$RUN/settings.txt"
 mkdir -p "$BUILD/candidates" "$BUILD/bench"; chown "$BUILDER:$(id -gn "$BUILDER")" "$BUILD/candidates" "$BUILD/bench"
-# Same flags except for compiler tune. No changes to the VerusHash math.
-# Generic profile drops an A53 erratum workaround; both A55 and A76 are supported by upstream runtime dispatch.
+# Experiment 2: match the validated Clang 16 toolchain. Both builds retain
+# upstream A53 tuning and disable RandomX, as in test.5. Vary only PROFILE
+# between candidates; this measures the A53 erratum flag/code layout effect.
+# Compare generic with the previous test.5 generic build to estimate compiler effect.
 build(){
- local tune=$1
- as_builder bash -c 'cd "$1" && nice -n 15 make clean && nice -n 15 make -j"$2" CC=clang CXX=clang++ PRIMO_LINKER=lld PROFILE=generic PRIMO_RANDOMX=0 PRIMO_MTUNE="$3" && cp primo-arm-miner "$4"' _ "$BUILD/source" "$JOBS" "$tune" "$BUILD/candidates/$tune" > "$RUN/build-$tune.log" 2>&1
+ local tune=$1 profile
+ case "$tune" in clang16-generic) profile=generic;; clang16-rk3588) profile=rk3588;; *) return 1;; esac
+ as_builder bash -c 'cd "$1" && nice -n 15 make clean && nice -n 15 make -j"$2" CC=clang-16 CXX=clang++-16 PRIMO_LINKER=lld-16 PROFILE="$3" PRIMO_RANDOMX=0 PRIMO_MTUNE=cortex-a53 && cp primo-arm-miner "$4"' _ "$BUILD/source" "$JOBS" "$profile" "$BUILD/candidates/$tune" > "$RUN/build-$tune.log" 2>&1
 }
-for tune in cortex-a53 cortex-a76; do
+for tune in clang16-generic clang16-rk3588; do
  log "Kompilacja $tune (stary miner nadal dziala)."
  build "$tune" || { tail -n 30 "$RUN/build-$tune.log"; fail "Kompilacja $tune nieudana."; }
 done
@@ -219,17 +224,17 @@ install -o "$BUILDER" -g "$(id -gn "$BUILDER")" -m 755 "$RUN/previous" "$BUILD/c
 log 'Zatrzymuje TYLKO verus-miner na czas testow.'
 STOPPED=1; systemctl stop "$SVC"
 # Use public test harness for each actual candidate, not just the upstream original.
-for tune in cortex-a53 cortex-a76; do
+for tune in clang16-generic clang16-rk3588; do
  log "Test poprawnosci $tune."
  as_builder timeout --kill-after=10s 240s bash "$BUILD/source/tests/run_tests.sh" "$BUILD/candidates/$tune" > "$RUN/test-$tune.log" 2>&1 || { tail -n 30 "$RUN/test-$tune.log"; fail "Test $tune nieudany."; }
 done
 # Independent controlled benchmark, two rounds reversed, same thread count and solver.
 # Run benchmarks unprivileged, offline, stop on excessive temperature or missing sensors.
-log 'Benchmark A/B: stary miner, A53, A76 (dwie rundy).'
+log 'Benchmark A/B: stary miner, Clang16 generic, Clang16 rk3588 (dwie rundy).'
 python3 - "$BUILD" "$RUN" "$THREADS" "$BENCH_SECONDS" "$TEMP_LIMIT" "$MAX_LOSS_PCT" "$BUILDER" "$MODE" <<'PY'
 import pathlib, subprocess, time, sys, os, re, signal, statistics, csv
 b,r=map(pathlib.Path,sys.argv[1:3]); threads,secs,limit,loss=map(int,sys.argv[3:7])
-names=['baseline','cortex-a53','cortex-a76']; rates={n:[] for n in names}
+names=['baseline','clang16-generic','clang16-rk3588']; rates={n:[] for n in names}
 def parse_bench(s, secs):
  s=re.sub(r'\x1b\[[0-9;]*m','',s)
  if 'VerusHash 2.3' not in s or 'FAILED' in s: raise ValueError('wrong algorithm or self-test failure')
@@ -322,10 +327,10 @@ if [[ $MODE == bench ]]; then
   exit 0
 fi
 WIN=$(cat "$RUN/winner.txt")
-[[ $WIN =~ ^cortex-a(53|76)$ ]] || fail 'Nieprawidlowy zwyciezca.'
+[[ $WIN =~ ^clang16-(generic|rk3588)$ ]] || fail 'Nieprawidlowy zwyciezca.'
 # Copy the tested candidate before switching. Version check as unprivileged account.
 as_builder "$BUILD/candidates/$WIN" -V > "$RUN/version-after.txt" 2>&1
-grep -Fq '1.1.1-terra-test.5' "$RUN/version-after.txt" || fail 'Niepoprawny znacznik wersji.'
+grep -Fq '1.1.1-terra-test.6' "$RUN/version-after.txt" || fail 'Niepoprawny znacznik wersji.'
 cp "$BUILD/candidates/$WIN" "$RUN/candidate"
 sha256sum "$RUN/candidate" > "$RUN/candidate.sha256"
 # Abort if another installer changed the existing binary during the build.
