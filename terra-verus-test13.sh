@@ -87,7 +87,7 @@ ACTIVE="$STATE/trial13-active"
 replace_binary(){
  local src=$1 tmp
  tmp=$(mktemp "$(dirname "$BIN")/.terra13-XXXXXXXX") || return 1
- if ! cat -- "$src" > "$tmp" || ! chown root:root "$tmp" || ! chmod 755 "$tmp" || ! mv -fT -- "$tmp" "$BIN"; then
+ if ! cat -- "$src" > "$tmp" || ! chown --reference="$ACTIVE/original" "$tmp" || ! chmod --reference="$ACTIVE/original" "$tmp" || ! mv -fT -- "$tmp" "$BIN"; then
   rm -f -- "$tmp"; return 1
  fi
 }
@@ -119,6 +119,10 @@ if systemctl cat "$SVC" | grep -Eq '^[[:space:]]*ExecStart[[:space:]]*=[[:space:
 fi
 [[ $(systemctl show -p AmbientCapabilities --value "$SVC") == "" ]] || fail 'Usluga ma dodatkowe ambient capabilities.'
 verify_process || fail 'Miner musi aktualnie dzialac.'
+[[ ! -u $BIN && ! -g $BIN ]] || fail 'Binarka ma specjalne bity uprawnien.'
+OLDPID=$(systemctl show -p MainPID --value "$SVC")
+[[ $(awk '/^Uid:/{print $3}' "/proc/$OLDPID/status") == "$(id -u "$SERVICE_USER")" ]] || fail 'Nieoczekiwany efektywny UID starego minera.'
+[[ $(awk '/^CapEff:/{print $2}' "/proc/$OLDPID/status") =~ ^0+$ ]] || fail 'Stary miner ma dodatkowe uprawnienia.'
 for unit in verus.service openport-verus.service; do
  systemctl is-active --quiet "$unit" || fail "$unit nie dziala."
 done
