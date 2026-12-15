@@ -78,3 +78,13 @@ sudo bash podmien-verus-miner.sh rollback
 ```
 
 The benchmark temporarily stops only the miner, builds Clang 16 / LLD 16 variants with upstream cortex-a53 tuning, comparing generic and rk3588 profiles (both with RandomX disabled), checks the upstream tests, compares VerusHash 2.3 rates using the median of two completed Benchmark Summary Average Hashrate results, with runtime, exit status, algorithm and periodic sample checks and resumes the original miner. Installation repeats the tests, then atomically replaces the executable and checks the new invocation. If it fails, it attempts to restore the previous binary. Reports and backups: `/var/lib/terra-verus-test/` for the /opt installation, or `/var/lib/terra-verus-test-local/` for /usr/local/bin. Installation requires a non-root service account; status and bench can inspect the existing root-run miner without changing its service configuration. Logs and service snapshots may contain wallet addresses or credentials; do not publish them. Temperature checks apply during the comparison benchmark and initial health check, not continuously. Actual pool accepted shares and long-term stability still require measurement. Keep the original backup; after abrupt power loss, use the rollback command if necessary.
+
+### Experimental test.7 — homogeneous Cortex-A76 only
+
+`terra-verus-test7.sh` is a separate benchmark-only experiment; `podmien-verus-miner.sh` remains test.6. It compares LLVM16 generic against 32-byte function alignment and ARM LSE atomics independently, with 90-second runs by default. It requires Cortex-A76 and the `atomics` CPU feature. No miner executable is installed or replaced. Build and hash correctness tests still run. The performance effect is unknown until measured on target hardware.
+
+```bash
+curl -fL https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test7.sh -o terra-verus-test7.sh
+bash -n terra-verus-test7.sh
+sudo env NO_FEE=1 THREADS=3 bash terra-verus-test7.sh bench
+```
