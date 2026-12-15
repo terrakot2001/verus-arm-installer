@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Terra Verus ARM test.4 – eksperymentalny instalator Primo ARM Miner 1.1.1.
+# Terra Verus ARM test.5 – eksperymentalny instalator Primo ARM Miner 1.1.1.
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 PrimoLab (primolab.dev) – upstream GPL-3.0-or-later.
 # Nie modyfikuje uslug verus.service ani openport-verus.service.
@@ -188,7 +188,7 @@ as_builder python3 - "$BUILD/source" "$NO_FEE" <<'PY'
 import pathlib, re, sys
 p=pathlib.Path(sys.argv[1]); nofee=sys.argv[2]=='1'
 h=p/'include/miner.h'; s=h.read_text()
-s,n=re.subn(r'(#define PACKAGE_VERSION\s+)"1\.1\.1"',r'\1"1.1.1-terra-test.4"',s)
+s,n=re.subn(r'(#define PACKAGE_VERSION\s+)"1\.1\.1"',r'\1"1.1.1-terra-test.5"',s)
 if n!=1: raise SystemExit('Unexpected upstream version definition')
 # PRIMO_LEGAL_LINE is used in help/version/startup. Keep all existing attribution.
 s,n=re.subn(r'(#define PRIMO_LEGAL_LINE\s+")',r'\1Local modified Terra test build (not endorsed by PrimoLab). ',s)
@@ -230,6 +230,21 @@ python3 - "$BUILD" "$RUN" "$THREADS" "$BENCH_SECONDS" "$TEMP_LIMIT" "$MAX_LOSS_P
 import pathlib, subprocess, time, sys, os, re, signal, statistics, csv
 b,r=map(pathlib.Path,sys.argv[1:3]); threads,secs,limit,loss=map(int,sys.argv[3:7])
 names=['baseline','cortex-a53','cortex-a76']; rates={n:[] for n in names}
+def parse_bench(s, secs):
+ s=re.sub(r'\x1b\[[0-9;]*m','',s)
+ if 'VerusHash 2.3' not in s or 'FAILED' in s: raise ValueError('wrong algorithm or self-test failure')
+ parts=s.rsplit('=== Benchmark Summary ===',1)
+ if len(parts)!=2: raise ValueError('missing Benchmark Summary')
+ runtime=re.search(r'\bRuntime:\s*([0-9]+(?:\.[0-9]+)?)\s+seconds\b',parts[1],re.I)
+ m=re.search(r'\bAverage Hashrate:\s*([0-9]+(?:\.[0-9]+)?)\s*([kKmMgG]?)H/s\b',parts[1],re.I)
+ if not runtime or not m: raise ValueError('incomplete benchmark summary')
+ elapsed=float(runtime.group(1))
+ if abs(elapsed-secs)>max(5,secs*.15): raise ValueError(f'unexpected benchmark runtime: {elapsed}s')
+ v,unit=m.groups(); h=float(v)*{'':1,'k':1e3,'m':1e6,'g':1e9}[unit.lower()]
+ if h<=0: raise ValueError('nonpositive average hashrate')
+ samples=re.findall(r'(?<!Average )\bHashrate:\s*([0-9]+(?:\.[0-9]+)?)\s*([kKmMgG]?)H/s\s*\(([0-9]+(?:\.[0-9]+)?) seconds\)',parts[0],re.I)
+ if len(samples)<3: raise ValueError('too few periodic benchmark samples')
+ return h,elapsed,len(samples)
 def temp():
  vals=[]
  for z in pathlib.Path('/sys/class/thermal').glob('thermal_zone*/temp'):
@@ -279,26 +294,19 @@ with (r/'bench.tsv').open('w',newline='') as f:
       if t is None or t>=limit: raise RuntimeError(f'{n}: temperature limit or sensor failure')
       peak=max(peak,t); time.sleep(1)
     finally: stop(p)
-   s=re.sub(r'\x1b\[[0-9;]*m','',path.read_text(errors='replace'))
-   if 'VerusHash 2.3' not in s or 'FAILED' in s: raise RuntimeError(f'{n}: wrong algorithm or self-test failure')
-   # Use the same live aggregate metric for every binary. Some installed
-   # releases do not emit Final Statistics when stopped with SIGTERM.
-   # Never confuse per-thread values or final cumulative averages with Total.
-   m=re.findall(r'\|\s*Total:\s*([0-9]+(?:\.[0-9]+)?)\s*([kKmMgG]?)H/s\b',s,re.I)
-   samples=[float(v)*{'':1,'k':1e3,'m':1e6,'g':1e9}[unit.lower()] for v,unit in m]
-   # Discard the first half (startup/warmup); require at least three
-   # positive steady-state samples, otherwise fail closed and keep baseline.
-   steady=samples[len(samples)//2:]
-   if len(steady)<3 or any(v<=0 for v in steady):
-    print(f'{n}: {len(samples)} live samples. Last log lines:\n'+'\n'.join(s.splitlines()[-15:]),flush=True)
-    raise RuntimeError(f'{n}: insufficient positive Total hashrate samples; see {path}')
-   h=statistics.median(steady)
-   print(f'{n}: {len(steady)} steady samples, metric=median live Total',flush=True)
+   s=path.read_text(errors='replace')
+   try:
+    if p.returncode!=0: raise ValueError(f'nonzero exit code {p.returncode}')
+    h,elapsed,count=parse_bench(s,secs)
+   except ValueError as e:
+    print(f'{n}: {e}. Last log lines:\n'+'\n'.join(s.splitlines()[-15:]),flush=True)
+    raise RuntimeError(f'{n}: invalid benchmark; see {path}') from e
+   print(f'{n}: runtime={elapsed:.0f}s, {count} periodic samples, metric=Average Hashrate',flush=True)
    rates[n].append(h); w.writerow([i+1,n,round(h),round(start,1),round(peak,1)]); f.flush()
    print(f'{n}: {h/1e6:.4f} MH/s, peak {peak:.1f} C',flush=True)
    time.sleep(5)
 med={n:statistics.median(v) for n,v in rates.items()}; winner=max(names[1:],key=med.get); delta=100*(med[winner]/med['baseline']-1)
-report='Metric: median steady-state live Total (two runs)\n'+'\n'.join(f'{n}: {h/1e6:.4f} MH/s' for n,h in med.items())+f'\nWinner among candidates: {winner}; raw change: {delta:+.2f}%\n'
+report='Metric: median of two Benchmark Summary Average Hashrate results\n'+'\n'.join(f'{n}: {h/1e6:.4f} MH/s' for n,h in med.items())+f'\nWinner among candidates: {winner}; raw change: {delta:+.2f}%\n'
 (r/'summary.txt').write_text(report); print(report,flush=True)
 if delta < -loss:
  print(f'Candidate slower by more than {loss}%: keeping original',flush=True)
@@ -317,7 +325,7 @@ WIN=$(cat "$RUN/winner.txt")
 [[ $WIN =~ ^cortex-a(53|76)$ ]] || fail 'Nieprawidlowy zwyciezca.'
 # Copy the tested candidate before switching. Version check as unprivileged account.
 as_builder "$BUILD/candidates/$WIN" -V > "$RUN/version-after.txt" 2>&1
-grep -Fq '1.1.1-terra-test.4' "$RUN/version-after.txt" || fail 'Niepoprawny znacznik wersji.'
+grep -Fq '1.1.1-terra-test.5' "$RUN/version-after.txt" || fail 'Niepoprawny znacznik wersji.'
 cp "$BUILD/candidates/$WIN" "$RUN/candidate"
 sha256sum "$RUN/candidate" > "$RUN/candidate.sha256"
 # Abort if another installer changed the existing binary during the build.
