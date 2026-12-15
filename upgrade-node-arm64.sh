@@ -38,14 +38,28 @@ curl -fLSs --retry 3 --proto '=https' "${asset[0]}" -o "$work/archive"
 printf '%s  %s\n' "$digest" "$work/archive" | sha256sum -c -
 # Extract only the two regular files, never archive paths or symlinks.
 python3 - "$work" <<'PY'
-import sys,tarfile,pathlib,shutil
+import sys,tarfile,pathlib,shutil,re
 p=pathlib.Path(sys.argv[1])
-with tarfile.open(p/'archive','r:*') as t:
-    for name in ('verusd','verus'):
-        m=[m for m in t.getmembers() if pathlib.PurePosixPath(m.name).name==name and m.isfile()]
-        if len(m)!=1: sys.exit('Missing or ambiguous '+name)
-        with t.extractfile(m[0]) as src, open(p/name,'wb') as dst: shutil.copyfileobj(src,dst)
+def extract(t):
+    members=t.getmembers()
+    found={name:[m for m in members if pathlib.PurePosixPath(m.name).name==name and m.isfile()] for name in ('verusd','verus')}
+    if not all(len(v)==1 for v in found.values()):
+        return False
+    for name, entries in found.items():
+        with t.extractfile(entries[0]) as src, open(p/name,'wb') as dst: shutil.copyfileobj(src,dst)
         (p/name).chmod(0o755)
+    return True
+with tarfile.open(p/'archive','r:*') as t:
+    if not extract(t):
+        # Official releases may wrap the binary archive with a signature text file.
+        nested=[m for m in t.getmembers() if m.isfile() and re.search(r'\.tar\.(gz|xz)$|\.tgz$|\.tar$',m.name,re.I)]
+        if len(nested)!=1:
+            sys.exit('Unexpected outer archive contents: '+repr(t.getnames()[:60]))
+        print('Nested archive:',nested[0].name)
+        with t.extractfile(nested[0]) as src, open(p/'inner.tar','wb') as dst: shutil.copyfileobj(src,dst)
+        with tarfile.open(p/'inner.tar','r:*') as inner:
+            if not extract(inner):
+                sys.exit('Unexpected inner archive contents: '+repr(inner.getnames()[:60]))
 PY
 for bin in verusd verus; do LC_ALL=C readelf -h "$work/$bin" | grep -q 'AArch64' || die "Wrong architecture: $bin"; done
 timeout 15 "$work/verusd" --version
