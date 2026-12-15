@@ -115,3 +115,12 @@ The Raspberry Pi 5 test.9 captured 23K samples with zero loss; 90.39% of sampled
 wget -O terra-verus-test10.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test10.sh
 bash -n terra-verus-test10.sh && sudo bash terra-verus-test10.sh /var/lib/terra-verus-profile/run-XXXXXXXX
 ```
+
+### Test.11 — targeted fused VerusHash 2.3 source experiment
+
+Test.10 found sampled PCs concentrated near the common loop setup, indexed table loads and dispatch. PMU skid prevents interpreting a sampled PC as the precise cause of a stall. Test.11 compares independent, opt-in changes in the fused v2.3 entry only: adjacent K1/K2 table entries and selector-based same-slot detection (matching uint16_t truncation). Clang 16, generic profile, cortex-a53 tuning, three threads on CPUs 0,1,3. The unmodified x1 path remains the self-check reference. Each candidate passes upstream tests and a 60-second forced fused v2.3 cross-check before the two 90-second timed runs. No production binary replacement. Source anchors verified against v1.1.1; ARM compilation and performance must be validated on the device.
+
+```bash
+wget -O terra-verus-test11.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test11.sh
+bash -n terra-verus-test11.sh && sudo env NO_FEE=1 THREADS=3 bash terra-verus-test11.sh bench
+```
