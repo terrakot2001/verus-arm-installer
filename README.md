@@ -88,3 +88,12 @@ curl -fL https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main
 bash -n terra-verus-test7.sh
 sudo env NO_FEE=1 THREADS=3 bash terra-verus-test7.sh bench
 ```
+
+### Test.8 — no-build CPU affinity sweep
+
+The Raspberry Pi 5 test.7 result showed no improvement over the 4.28 MH/s original. `terra-verus-test8.sh` compares the installed miner with automatic affinity and all four three-core subsets, two 60-second runs each. No compiler, downloads of source, miner replacement or persistent affinity changes; only the miner is temporarily stopped. The node stays running. Excluding a core from mining does not reserve it exclusively for the node. Reports are saved in the usual state directory.
+
+```bash
+wget -O terra-verus-test8.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test8.sh
+bash -n terra-verus-test8.sh && sudo bash terra-verus-test8.sh bench
+```
