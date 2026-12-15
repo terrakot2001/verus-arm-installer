@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Terra Verus ARM test.2 – eksperymentalny instalator Primo ARM Miner 1.1.1.
+# Terra Verus ARM test.3 – eksperymentalny instalator Primo ARM Miner 1.1.1.
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 PrimoLab (primolab.dev) – upstream GPL-3.0-or-later.
 # Nie modyfikuje uslug verus.service ani openport-verus.service.
@@ -7,7 +7,7 @@ set -Eeuo pipefail
 umask 077
 export LC_ALL=C
 SVC=verus-miner.service
-BIN=/opt/verus-arm/primo-arm-miner
+BIN=''
 STATE=/var/lib/terra-verus-test
 TAG=v1.1.1
 COMMIT=a099bea0461395fc5439b68a0e4bf234686e2a83
@@ -37,15 +37,39 @@ fi
 [[ $MODE =~ ^(install|bench|status|rollback)$ ]] || fail 'Uzyj bench, install, status lub rollback.'
 [[ $(uname -m) == aarch64 ]] || fail 'Wymagany Linux ARM64 (aarch64).'
 command -v systemctl >/dev/null || fail 'Brak systemd.'
-[[ -f $BIN && ! -L $BIN && -x $BIN ]] || fail "Brak zwyklej wykonywalnej binarki: $BIN"
 [[ $(systemctl show -p LoadState --value "$SVC") == loaded ]] || fail "Brak $SVC"
-# Do not operate on a different program/service, or replace a symlink.
-[[ $(systemctl show -p ExecStart --value "$SVC") == *"path=$BIN ;"* ]] || fail 'ExecStart nie wskazuje na oczekiwana binarke.'
-[[ ! -L $STATE ]] || fail "Katalog stanu jest dowiazaniem."
-install -d -o root -g root -m 700 "$STATE"
-exec 9>"$STATE/lock"; flock -n 9 || fail 'Inna operacja Terra jest uruchomiona.'
+# Discover the executable from the dedicated miner service, never from PATH.
+# Only allow the two known managed install locations; reject wrapper or multi-command units.
+EXEC_SPEC=$(systemctl show -p ExecStart --value "$SVC")
+[[ $EXEC_SPEC =~ ^\{[[:space:]]path=([^[:space:];]+)[[:space:]]\; ]] || fail 'Nie rozpoznano ExecStart uslugi minera.'
+BIN=${BASH_REMATCH[1]}
+[[ $EXEC_SPEC != *'} {'* ]] || fail 'Wiele polecen ExecStart – odmowa podmiany.'
+case "$BIN" in
+  /opt/verus-arm/primo-arm-miner) ;;
+  /usr/local/bin/primo-arm-miner) STATE=/var/lib/terra-verus-test-local ;;
+  *) fail "Nieobslugiwana sciezka ExecStart: $BIN" ;;
+esac
+[[ -f $BIN && ! -L $BIN && -x $BIN && $(readlink -f -- "$BIN") == "$BIN" ]] || fail "Brak zwyklej wykonywalnej binarki: $BIN"
+# Replacement as root must not trust a path writable by a non-root account.
+for p in "$BIN" "$(dirname "$BIN")" "$(dirname "$(dirname "$BIN")")" /; do
+  [[ $(stat -c %u -- "$p") == 0 ]] || fail "Sciezka nie nalezy do root: $p"
+  perms=$(stat -c %a -- "$p")
+  (( (8#$perms & 0022) == 0 )) || fail "Sciezka zapisywalna przez grupe/innych: $p"
+done
+SERVICE_USER=$(systemctl show -p User --value "$SVC")
+SERVICE_USER=${SERVICE_USER:-root}
 show_status(){
-  "$BIN" -V || true
+  printf 'Binarka: %s\nUzytkownik uslugi: %s\n' "$BIN" "$SERVICE_USER"
+  if [[ $SERVICE_USER == root ]]; then
+    "$BIN" -V || true
+  else
+    runuser -u "$SERVICE_USER" -- "$BIN" -V || true
+  fi
+  local p
+  p=$(systemctl show -p MainPID --value "$SVC")
+  if [[ $p =~ ^[1-9][0-9]*$ ]]; then
+    printf 'PID: %s | exe: %s\n' "$p" "$(readlink "/proc/$p/exe" || true)"
+  fi
   systemctl is-active "$SVC" || true
   systemctl is-enabled "$SVC" || true
   sha256sum "$BIN"
@@ -55,6 +79,10 @@ show_status(){
   printf 'Logi i kopie: %s\n' "$STATE"
 }
 [[ $MODE != status ]] || { show_status; exit 0; }
+[[ ! -L $STATE ]] || fail "Katalog stanu jest dowiazaniem."
+install -d -o root -g root -m 700 "$STATE"
+[[ ! -L $STATE/lock ]] || fail 'Nieprawidlowy plik blokady.'
+exec 9>"$STATE/lock"; flock -n 9 || fail 'Inna operacja Terra jest uruchomiona.'
 # Atomic replacement within the destination filesystem. Preserve old metadata.
 replace_binary(){
   local src=$1 tmp
@@ -92,7 +120,7 @@ fi
 (( BENCH_SECONDS>=30 && BENCH_SECONDS<=300 && HEALTH_SECONDS>=45 && HEALTH_SECONDS<=600 && TEMP_LIMIT>=50 && TEMP_LIMIT<=85 && MAX_LOSS_PCT<=10 )) || fail 'Parametry poza zakresem.'
 grep -qw aes /proc/cpuinfo && grep -qw pmull /proc/cpuinfo || fail 'Brak AES lub PMULL.'
 verify_process || fail 'Miner musi aktualnie dzialac bezposrednio z oczekiwanej sciezki.'
-[[ $(systemctl show -p User --value "$SVC") != root && -n $(systemctl show -p User --value "$SVC") ]] || fail "Miner powinien pracowac na nieuprzywilejowanym koncie."
+[[ $MODE == bench || ( $SERVICE_USER != root && $(id -u "$SERVICE_USER") != 0 ) ]] || fail "Usluga pracuje jako root. Benchmark jest dozwolony, ale przed podmiana przenies usluge na nieuprzywilejowane konto."
 [[ $("$BIN" -V 2>&1) =~ (^|[^0-9])1\.1\.1([^0-9]|$) ]] || fail "Wymagana baza 1.1.1; nie wykonuje downgrade."
 # Avoid benchmarks competing with the full node: leave one logical CPU free.
 CORES=$(nproc)
@@ -160,7 +188,7 @@ as_builder python3 - "$BUILD/source" "$NO_FEE" <<'PY'
 import pathlib, re, sys
 p=pathlib.Path(sys.argv[1]); nofee=sys.argv[2]=='1'
 h=p/'include/miner.h'; s=h.read_text()
-s,n=re.subn(r'(#define PACKAGE_VERSION\s+)"1\.1\.1"',r'\1"1.1.1-terra-test.2"',s)
+s,n=re.subn(r'(#define PACKAGE_VERSION\s+)"1\.1\.1"',r'\1"1.1.1-terra-test.3"',s)
 if n!=1: raise SystemExit('Unexpected upstream version definition')
 # PRIMO_LEGAL_LINE is used in help/version/startup. Keep all existing attribution.
 s,n=re.subn(r'(#define PRIMO_LEGAL_LINE\s+")',r'\1Local modified Terra test build (not endorsed by PrimoLab). ',s)
@@ -280,7 +308,7 @@ WIN=$(cat "$RUN/winner.txt")
 [[ $WIN =~ ^cortex-a(53|76)$ ]] || fail 'Nieprawidlowy zwyciezca.'
 # Copy the tested candidate before switching. Version check as unprivileged account.
 as_builder "$BUILD/candidates/$WIN" -V > "$RUN/version-after.txt" 2>&1
-grep -Fq '1.1.1-terra-test.2' "$RUN/version-after.txt" || fail 'Niepoprawny znacznik wersji.'
+grep -Fq '1.1.1-terra-test.3' "$RUN/version-after.txt" || fail 'Niepoprawny znacznik wersji.'
 cp "$BUILD/candidates/$WIN" "$RUN/candidate"
 sha256sum "$RUN/candidate" > "$RUN/candidate.sha256"
 # Abort if another installer changed the existing binary during the build.
