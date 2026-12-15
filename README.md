@@ -58,11 +58,11 @@ systemctl is-enabled verus.service openport-verus.service
 ```
 
 
-## Experimental Terra Verus ARM test.2 (Linux ARM64, systemd)
+## Experimental Terra Verus ARM test.3 (Linux ARM64, systemd)
 
 Local modified build of Primo ARM Miner 1.1.1, upstream GPL-3.0-or-later with attribution retained. Upstream: https://github.com/PrimoLab/primo-arm-miner/tree/a099bea0461395fc5439b68a0e4bf234686e2a83
 
-For an existing Primo 1.1.1 installation managed by `verus-miner.service` at `/opt/verus-arm/primo-arm-miner`. Experimental; not yet tested on physical ARM64 hardware. Does not change the full node, tunnel, wallet, pool or systemd unit configuration. Does not automatically install a slower candidate by default. The original developer fee is preserved unless explicitly disabled with `NO_FEE=1`. Build dependencies and a dedicated non-root build account may be installed.
+For an existing Primo 1.1.1 installation managed by `verus-miner.service` at `/opt/verus-arm/primo-arm-miner` or `/usr/local/bin/primo-arm-miner` (detected from systemd ExecStart). Experimental; not yet tested on physical ARM64 hardware. Does not change the full node, tunnel, wallet, pool or systemd unit configuration. Does not automatically install a slower candidate by default. The original developer fee is preserved unless explicitly disabled with `NO_FEE=1`. Build dependencies and a dedicated non-root build account may be installed.
 
 Download, inspect and check the script before running as root:
 
@@ -77,4 +77,4 @@ sudo bash podmien-verus-miner.sh install
 sudo bash podmien-verus-miner.sh rollback
 ```
 
-The benchmark temporarily stops only the miner, builds A53/A76 tuned variants, checks the upstream tests, compares VerusHash 2.3 rates and resumes the original miner. Installation repeats the tests, then atomically replaces the executable and checks the new invocation. If it fails, it attempts to restore the previous binary. Reports and backups: `/var/lib/terra-verus-test/`. Logs and service snapshots may contain wallet addresses or credentials; do not publish them. Temperature checks apply during the comparison benchmark and initial health check, not continuously. Actual pool accepted shares and long-term stability still require measurement. Keep the original backup; after abrupt power loss, use the rollback command if necessary.
+The benchmark temporarily stops only the miner, builds A53/A76 tuned variants, checks the upstream tests, compares VerusHash 2.3 rates and resumes the original miner. Installation repeats the tests, then atomically replaces the executable and checks the new invocation. If it fails, it attempts to restore the previous binary. Reports and backups: `/var/lib/terra-verus-test/` for the /opt installation, or `/var/lib/terra-verus-test-local/` for /usr/local/bin. Installation requires a non-root service account; status and bench can inspect the existing root-run miner without changing its service configuration. Logs and service snapshots may contain wallet addresses or credentials; do not publish them. Temperature checks apply during the comparison benchmark and initial health check, not continuously. Actual pool accepted shares and long-term stability still require measurement. Keep the original backup; after abrupt power loss, use the rollback command if necessary.
