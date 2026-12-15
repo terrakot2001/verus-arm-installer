@@ -97,3 +97,12 @@ The Raspberry Pi 5 test.7 result showed no improvement over the 4.28 MH/s origin
 wget -O terra-verus-test8.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test8.sh
 bash -n terra-verus-test8.sh && sudo bash terra-verus-test8.sh bench
 ```
+
+### Test.9 — live hotspot profiling
+
+Test.8 on Raspberry Pi 5 measured 4.28 MH/s at automatic affinity and with CPU 2 excluded; the mean peak temperature was 69.65 C vs 66.40 C respectively (two runs, not a long-term thermal validation). Test.9 attaches Linux perf to the currently running miner without stopping the service, rebuilding, replacing binaries or changing kernel settings. Requires a compatible perf installation. Hardware cycles are preferred; cpu-clock sampling is a fallback. Symbol visibility and PMU support depend on the executable and running kernel. Use the text report for further analysis, not the raw perf.data file.
+
+```bash
+wget -O terra-verus-test9.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test9.sh
+bash -n terra-verus-test9.sh && sudo bash terra-verus-test9.sh 60
+```
