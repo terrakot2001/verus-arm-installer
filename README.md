@@ -124,3 +124,12 @@ Test.10 found sampled PCs concentrated near the common loop setup, indexed table
 wget -O terra-verus-test11.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test11.sh
 bash -n terra-verus-test11.sh && sudo env NO_FEE=1 THREADS=3 bash terra-verus-test11.sh bench
 ```
+
+### Test.12 — confirm paired-table performance
+
+Test.11 on Raspberry Pi 5 measured 4.30 MH/s with adjacent K1/K2 tables versus 4.28 MH/s for both references (+0.47%); selector-alias regressed to 4.175 MH/s. Test.12 reuses the saved test.11 binaries, verifies the installed miner matches the original snapshot, repeats the fused v2.3 self-check and compares three rotated 120-second rounds with CPU 0,1,3. Optional static disassembly counts are diagnostic only. No compilation or installation. Requires retained test.11 files in /var/tmp.
+
+```bash
+wget -O terra-verus-test12.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test12.sh
+bash -n terra-verus-test12.sh && sudo bash terra-verus-test12.sh bench /var/lib/terra-verus-test-local/run-XXXXXXXX
+```
