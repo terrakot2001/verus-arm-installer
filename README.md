@@ -58,7 +58,7 @@ systemctl is-enabled verus.service openport-verus.service
 ```
 
 
-## Experimental Terra Verus ARM test.3 (Linux ARM64, systemd)
+## Experimental Terra Verus ARM test.4 (Linux ARM64, systemd)
 
 Local modified build of Primo ARM Miner 1.1.1, upstream GPL-3.0-or-later with attribution retained. Upstream: https://github.com/PrimoLab/primo-arm-miner/tree/a099bea0461395fc5439b68a0e4bf234686e2a83
 
@@ -77,4 +77,4 @@ sudo bash podmien-verus-miner.sh install
 sudo bash podmien-verus-miner.sh rollback
 ```
 
-The benchmark temporarily stops only the miner, builds A53/A76 tuned variants, checks the upstream tests, compares VerusHash 2.3 rates and resumes the original miner. Installation repeats the tests, then atomically replaces the executable and checks the new invocation. If it fails, it attempts to restore the previous binary. Reports and backups: `/var/lib/terra-verus-test/` for the /opt installation, or `/var/lib/terra-verus-test-local/` for /usr/local/bin. Installation requires a non-root service account; status and bench can inspect the existing root-run miner without changing its service configuration. Logs and service snapshots may contain wallet addresses or credentials; do not publish them. Temperature checks apply during the comparison benchmark and initial health check, not continuously. Actual pool accepted shares and long-term stability still require measurement. Keep the original backup; after abrupt power loss, use the rollback command if necessary.
+The benchmark temporarily stops only the miner, builds A53/A76 tuned variants, checks the upstream tests, compares VerusHash 2.3 rates using the median of the second half of live aggregate Total samples (at least three positive samples per run; no final shutdown statistics required) and resumes the original miner. Installation repeats the tests, then atomically replaces the executable and checks the new invocation. If it fails, it attempts to restore the previous binary. Reports and backups: `/var/lib/terra-verus-test/` for the /opt installation, or `/var/lib/terra-verus-test-local/` for /usr/local/bin. Installation requires a non-root service account; status and bench can inspect the existing root-run miner without changing its service configuration. Logs and service snapshots may contain wallet addresses or credentials; do not publish them. Temperature checks apply during the comparison benchmark and initial health check, not continuously. Actual pool accepted shares and long-term stability still require measurement. Keep the original backup; after abrupt power loss, use the rollback command if necessary.
