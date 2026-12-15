@@ -37,3 +37,22 @@ sudo journalctl -u verus-miner -f
 ```
 
 Stop mining: `sudo systemctl disable --now verus-miner`. Check the pool for accepted shares. For an optional offline benchmark, stop only `verus-miner` first, then run `timeout 120s /opt/verus-arm/primo-arm-miner -a verus --benchmark -t 8` (adjust threads for the device), and restart `verus-miner` afterwards. Do not benchmark concurrently with the live miner. Review downloaded scripts before execution. The wrapper has been syntax checked; physical ARM hardware, rollback behavior under systemd and accepted shares still require testing.
+
+## Full node upgrade (separate from Primo)
+
+For an existing ARM64 root installation in `/root/verus-cli` with `verus.service` and `openport-verus.service`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/upgrade-node-arm64.sh -o upgrade-node-arm64.sh
+bash -n upgrade-node-arm64.sh
+sudo bash upgrade-node-arm64.sh
+```
+
+Pinned to official Verus v1.3.0-1. Review the script and back up your wallet separately before running. Requires an official unambiguous ARM64 tar archive with a GitHub SHA256 digest; otherwise aborts before stopping the node. Preserves existing chain data, configuration and OpenPort endpoint/credentials. Enables both units at boot and adds restart policies via drop-ins. Does not recreate a missing tunnel or expose RPC. Existing recovery drop-ins require manual review before rerunning. Backups are retained under /root/verus-cli/backup-node.*. No automatic downgrade after new daemon startup because chain compatibility may change. Not tested on physical hardware.
+
+```bash
+systemctl is-active verus.service openport-verus.service
+systemctl is-enabled verus.service openport-verus.service
+/root/verus-cli/verus getinfo
+/root/verus-cli/verus getpeerinfo | jq '[.[] | select(.inbound)] | length'
+```
