@@ -106,3 +106,12 @@ Test.8 on Raspberry Pi 5 measured 4.28 MH/s at automatic affinity and with CPU 2
 wget -O terra-verus-test9.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test9.sh
 bash -n terra-verus-test9.sh && sudo bash terra-verus-test9.sh 60
 ```
+
+### Test.10 — instruction-level CLHash analysis (offline)
+
+The Raspberry Pi 5 test.9 captured 23K samples with zero loss; 90.39% of sampled user-space cycles were attributed to `verusclhash_port2_2_x2f_native_v23_js`. Test.10 annotates the existing `perf.data`, verifies the installed binary SHA-256 against the recording's diagnostic log, and extracts the most sampled instruction locations with context. Sampled instruction addresses can be affected by PMU skid. No compilation, new sampling or service changes. Requires perf and objdump. Provide the text output for analysis, not perf.data.
+
+```bash
+wget -O terra-verus-test10.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test10.sh
+bash -n terra-verus-test10.sh && sudo bash terra-verus-test10.sh /var/lib/terra-verus-profile/run-XXXXXXXX
+```
