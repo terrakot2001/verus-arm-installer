@@ -133,3 +133,14 @@ Test.11 on Raspberry Pi 5 measured 4.30 MH/s with adjacent K1/K2 tables versus 4
 wget -O terra-verus-test12.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test12.sh
 bash -n terra-verus-test12.sh && sudo bash terra-verus-test12.sh bench /var/lib/terra-verus-test-local/run-XXXXXXXX
 ```
+
+### Test.13 — temporary pool trial
+
+Test.12 confirmed pair-tables at 4.30 MH/s in all three rounds; baseline median 4.29, reference 4.28. Test.13 uses the retained pair-tables binary only if its SHA-256 matches test.12. The trial requires a non-root miner service and both node and tunnel active. It temporarily replaces only the miner binary, observes temperatures, service health and user share messages for 900 seconds, then restores the original. It is not a permanent install. After a hard kill or power loss, run `bash terra-verus-test13.sh recover` if recovery remains armed. Reports may contain wallet/pool details; share summary.txt only. Short trial is not a revenue comparison; zero shares can be inconclusive.
+
+```bash
+wget -O terra-verus-test13.sh https://raw.githubusercontent.com/terrakot2001/verus-arm-installer/main/terra-verus-test13.sh
+bash -n terra-verus-test13.sh
+sudo bash terra-verus-test13.sh status
+sudo bash terra-verus-test13.sh trial /var/lib/terra-verus-test-local/run-XXXXXXXX
+```
