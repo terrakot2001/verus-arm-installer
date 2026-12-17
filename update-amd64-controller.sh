@@ -23,7 +23,9 @@ def shutdown(*args):
 signal.signal(signal.SIGTERM,shutdown)
 signal.signal(signal.SIGINT,shutdown)
 def read():
- data=json.loads(subprocess.check_output(['sensors','-j','k10temp-*','corsairpsu-*'],timeout=3))
+ data={}
+ for chip in ('k10temp-*','corsairpsu-*'):
+  data.update(json.loads(subprocess.check_output(['sensors','-j',chip],timeout=3)))
  cpu=next(v for k,v in data.items() if k.startswith('k10temp-'))
  psu=next(v for k,v in data.items() if k.startswith('corsairpsu-'))
  temp=float(cpu['Tctl']['temp1_input'])
