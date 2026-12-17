@@ -69,14 +69,14 @@ def topology():
   s=Path(f'/sys/devices/system/cpu/cpu{i}/topology/thread_siblings_list').read_text().strip()
   if s!=f'{i},{i+16}': raise RuntimeError('Unexpected CPU topology: '+s)
 topology()
-candidate=(); since=time.monotonic(); hot=False; report=0
+candidate=(); since=time.monotonic(); hot=False; report=0; next_adjust=0; initial=True
 try:
  while True:
   try:
    t,v,stats,watts,rpm=read()
    if t>=85 or v>=65: hot=True
    if t<70 and v<60: hot=False
-   if child and child.poll() is not None: stop(); last=None; since=time.monotonic()
+   if child and child.poll() is not None: stop(); last=None; next_adjust=time.monotonic()+10
    if last is None: last=stats; time.sleep(2); continue
    loads={}
    for i in range(32):
@@ -101,18 +101,26 @@ try:
    target=tuple(sorted(sorted(eligible,key=lambda i:(i not in mode,loads[i+16],-i))[:limit])) if not hot else ()
    if target!=candidate: candidate=target; since=time.monotonic()
    if time.monotonic()-report>=30:
-    reason='thermal stop' if hot else 'no free cores' if not target else 'waiting for stable load' if target!=mode else 'mining'
+    reason='thermal stop' if hot else 'no free cores' if not target else 'waiting for next adjustment' if target!=mode else 'mining'
     print(f'Status: CPU={t:.1f}C PSU={v:.1f}C DC={watts:.0f}W fan={rpm:.0f}RPM game={game} active={mode} target={target} reason={reason}',flush=True)
     report=time.monotonic()
-   if any(i not in target for i in mode):
+   now=time.monotonic()
+   if hot:
+    stop()
+   elif any(i not in target for i in mode):
     keep=tuple(i for i in mode if i in target)
     stop()
     if keep: start(keep)
-   elif target!=mode and time.monotonic()-since>=60:
-    stop()
-    if target: start(target)
+    next_adjust=now+10
+   elif now>=next_adjust:
+    desired=target[:2] if initial else target
+    initial=False
+    if desired!=mode:
+     stop()
+     if desired: start(desired)
+    next_adjust=now+10
   except (OSError,ValueError,KeyError,StopIteration,subprocess.SubprocessError) as e:
-   stop(); last=None; candidate=(); since=time.monotonic(); print('Sensor fail-safe:',e,flush=True)
+   stop(); last=None; candidate=(); next_adjust=time.monotonic()+10; print('Sensor fail-safe:',e,flush=True)
   time.sleep(2)
 finally: stop()
 PY
