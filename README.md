@@ -144,3 +144,7 @@ bash -n terra-verus-test13.sh
 sudo bash terra-verus-test13.sh status
 sudo bash terra-verus-test13.sh trial /var/lib/terra-verus-test-local/run-XXXXXXXX
 ```
+
+## Desktop AMD64 / Ryzen 5950X / Corsair HX1000i
+
+The desktop controller and optional standalone PSU fan-control installer have moved to **[terra-verus-amd64](https://github.com/terrakot2001/terra-verus-amd64)**. Existing ARM64 installers, benchmark scripts, full node and OpenPort scripts remain in this repository. Do not use the historical AMD64 scripts here to upgrade an installed controller; use the new repository's `bash install.sh --check` and `bash install.sh`. This repository retains compatibility notices at the old AMD64 paths so that a stale command cannot overwrite the desktop controller. The HX1000i fan helper is separate; do not reinstall a working service merely to update AMD64 mining.
