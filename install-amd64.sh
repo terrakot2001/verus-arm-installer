@@ -32,7 +32,7 @@ import os,time,subprocess,json,signal
 from pathlib import Path
 BASE=Path(__file__).parent
 child=None
-mode=0
+mode=()
 last=None
 def stop():
  global child,mode
@@ -40,58 +40,73 @@ def stop():
   child.terminate()
   try: child.wait(timeout=2)
   except subprocess.TimeoutExpired: child.kill(); child.wait()
- child=None; mode=0
+ child=None; mode=()
 def shutdown(*args):
  stop(); raise SystemExit(0)
 signal.signal(signal.SIGTERM,shutdown)
 signal.signal(signal.SIGINT,shutdown)
 def read():
- data=json.loads(subprocess.check_output(['sensors','-j'],timeout=3))
+ data=json.loads(subprocess.check_output(['sensors','-j','k10temp-*','corsairpsu-*'],timeout=3))
  cpu=next(v for k,v in data.items() if k.startswith('k10temp-'))
  psu=next(v for k,v in data.items() if k.startswith('corsairpsu-'))
  temp=float(cpu['Tctl']['temp1_input'])
  vrm=float(psu['vrm temp']['temp1_input'])
- gpu=int(subprocess.check_output(['nvidia-smi','--query-gpu=utilization.gpu','--format=csv,noheader,nounits'],timeout=3).decode().splitlines()[0])
- game=False
- for p in Path('/proc').glob('[0-9]*/cmdline'):
-  try:
-   cmd=p.read_bytes().lower()
-   if b'pathofexile' in cmd or b'pressure-vessel' in cmd or b'gamescope' in cmd or b'proton waitforexitandrun' in cmd: game=True; break
-  except OSError: pass
- fields=list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
- total=sum(fields); idle=fields[3]+fields[4]
- ticks=0
- if child and child.poll() is None:
-  try:
-   f=Path(f'/proc/{child.pid}/stat').read_text().rsplit(')',1)[1].split()
-   ticks=int(f[11])+int(f[12])
-  except OSError: pass
- return temp,vrm,gpu,game,total,idle,ticks
-def start(n):
+ stats={}
+ for line in Path('/proc/stat').read_text().splitlines():
+  f=line.split()
+  if f[0].startswith('cpu') and f[0][3:].isdigit():
+   a=list(map(int,f[1:9])); stats[int(f[0][3:])]=(sum(a),a[3]+a[4])
+ return temp,vrm,stats
+def start(cpus):
  global child,mode
- cpus={4:'12-15',8:'8-15'}[n]
- child=subprocess.Popen(['taskset','-c',cpus,str(BASE/'ccminer'),'-a','verus','-o','stratum+tcp://verus.farm:9999','-u','RDhezf1xGKWWG8dxMKRcUhF6E5JZe2Erox.Ryzen5950X','-p','x','-t',str(n)])
- mode=n
- print('Mining threads:',n,flush=True)
-candidate=0; since=time.monotonic(); hot=False
+ child=subprocess.Popen(['taskset','-c',','.join(map(str,cpus)),str(BASE/'ccminer'),'-a','verus','-o','stratum+tcp://verus.farm:9999','-u','RDhezf1xGKWWG8dxMKRcUhF6E5JZe2Erox.Ryzen5950X','-p','x','-t',str(len(cpus))])
+ mode=cpus
+ print('Mining CPUs:',cpus,flush=True)
+def topology():
+ for i in range(16):
+  s=Path(f'/sys/devices/system/cpu/cpu{i}/topology/thread_siblings_list').read_text().strip()
+  if s!=f'{i},{i+16}': raise RuntimeError('Unexpected CPU topology: '+s)
+topology()
+candidate=(); since=time.monotonic(); hot=False
 try:
  while True:
   try:
-   t,v,g,game,total,idle,ticks=read()
-   busy=100
-   if last and total>last[0] and ticks>=last[2]:
-    busy=max(0,100*(total-last[0]-(idle-last[1])-(ticks-last[2]))/(total-last[0]))
-   last=(total,idle,ticks)
+   t,v,stats=read()
    if t>=85 or v>=65: hot=True
    if t<70 and v<60: hot=False
-   target=0 if hot or game or g>=30 or busy>=35 else 4 if t>=75 or g>=10 or busy>=12 else 8
    if child and child.poll() is not None: stop(); last=None; since=time.monotonic()
+   if last is None: last=stats; time.sleep(2); continue
+   loads={}
+   for i in range(32):
+    total=stats[i][0]-last[i][0]; idle=stats[i][1]-last[i][1]
+    loads[i]=100*(1-idle/total) if total>0 else 100
+   last=stats
+   # Idle scheduling yields to ordinary tasks; on occupied mining cores
+   # inspect SMT sibling as additional contention signal.
+   game=False
+   for p in Path('/proc').glob('[0-9]*/cmdline'):
+    try:
+     cmd=p.read_bytes().lower()
+     if any(x in cmd for x in (b'pathofexile',b'pressure-vessel',b'gamescope',b'proton waitforexitandrun')): game=True; break
+    except OSError: pass
+   limit=2 if game else 8
+   if t>=75 or v>=62: limit=min(limit,2)
+   # Subtract miner CPU time globally to estimate foreground demand.
+   busy=sum(loads.values())/100
+   # Conservative: count miner cores as busy too, preserving extra headroom.
+   limit=min(limit,max(0,int(16-busy-3)))
+   eligible=[i for i in range(8,16) if loads[i+16]<10 and (i in mode or loads[i]<15)]
+   target=tuple(sorted(sorted(eligible,key=lambda i:(i not in mode,loads[i+16],-i))[:limit])) if not hot else ()
    if target!=candidate: candidate=target; since=time.monotonic()
-   if target<mode or (target>mode and time.monotonic()-since>=60):
-    stop(); last=None
+   if any(i not in target for i in mode):
+    keep=tuple(i for i in mode if i in target)
+    stop()
+    if keep: start(keep)
+   elif target!=mode and time.monotonic()-since>=60:
+    stop()
     if target: start(target)
   except (OSError,ValueError,KeyError,StopIteration,subprocess.SubprocessError) as e:
-   stop(); last=None; candidate=0; since=time.monotonic(); print('Sensor fail-safe:',e,flush=True)
+   stop(); last=None; candidate=(); since=time.monotonic(); print('Sensor fail-safe:',e,flush=True)
   time.sleep(2)
 finally: stop()
 PY
