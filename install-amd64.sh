@@ -69,7 +69,7 @@ def topology():
   s=Path(f'/sys/devices/system/cpu/cpu{i}/topology/thread_siblings_list').read_text().strip()
   if s!=f'{i},{i+16}': raise RuntimeError('Unexpected CPU topology: '+s)
 topology()
-candidate=(); since=time.monotonic(); hot=False; report=0; next_adjust=0; initial=True
+candidate=(); since=time.monotonic(); hot=False; report=0; next_adjust=0; initial=True; count_candidate=None; count_since=0
 try:
  while True:
   try:
@@ -105,20 +105,28 @@ try:
     print(f'Status: CPU={t:.1f}C PSU={v:.1f}C DC={watts:.0f}W fan={rpm:.0f}RPM game={game} active={mode} target={target} reason={reason}',flush=True)
     report=time.monotonic()
    now=time.monotonic()
-   if hot:
-    stop()
-   elif any(i not in target for i in mode):
-    keep=tuple(i for i in mode if i in target)
-    stop()
-    if keep: start(keep)
+   if hot or not target:
+    if mode: stop()
     next_adjust=now+10
-   elif now>=next_adjust:
-    desired=target[:2] if initial else target
+   elif mode and len(target)==len(mode) and target!=mode:
+    # Change affinity of all miner threads without reconnecting.
+    subprocess.run(['taskset','-apc',','.join(map(str,target)),str(child.pid)],check=True,stdout=subprocess.DEVNULL,timeout=3)
+    mode=target
+   elif not mode and now>=next_adjust:
+    start(target[:2])
     initial=False
-    if desired!=mode:
-     stop()
-     if desired: start(desired)
     next_adjust=now+10
+    count_candidate=None
+   elif mode and len(target)!=len(mode):
+    count=len(target)
+    if count!=count_candidate:
+     count_candidate=count; count_since=now
+    # Thermal and gaming caps take precedence over restart hysteresis.
+    urgent=len(mode)>limit
+    if urgent or (now>=next_adjust and now-count_since>=(20 if count<len(mode) else 60)):
+     stop(); start(target); next_adjust=now+10; count_candidate=None
+   else:
+    count_candidate=None
   except (OSError,ValueError,KeyError,StopIteration,subprocess.SubprocessError) as e:
    stop(); last=None; candidate=(); next_adjust=time.monotonic()+10; print('Sensor fail-safe:',e,flush=True)
   time.sleep(2)
