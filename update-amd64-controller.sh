@@ -68,7 +68,7 @@ try:
      cmd=p.read_bytes().lower()
      if any(x in cmd for x in (b'pathofexile',b'pressure-vessel',b'gamescope',b'proton waitforexitandrun')): game=True; break
     except OSError: pass
-   limit=2 if game else 8
+   limit=6 if game else 8
    if t>=75 or v>=62: limit=min(limit,2)
    # Subtract miner CPU time globally to estimate foreground demand.
    busy=sum(loads.values())/100
