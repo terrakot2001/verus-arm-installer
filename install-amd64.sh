@@ -58,7 +58,7 @@ def read():
   f=line.split()
   if f[0].startswith('cpu') and f[0][3:].isdigit():
    a=list(map(int,f[1:9])); stats[int(f[0][3:])]=(sum(a),a[3]+a[4])
- return temp,vrm,stats
+ return temp,vrm,stats,psu['power total']['power1_input'],psu['psu fan']['fan1_input']
 def start(cpus):
  global child,mode
  child=subprocess.Popen(['taskset','-c',','.join(map(str,cpus)),str(BASE/'ccminer'),'-a','verus','-o','stratum+tcp://verus.farm:9999','-u','RDhezf1xGKWWG8dxMKRcUhF6E5JZe2Erox.Ryzen5950X','-p','x','-t',str(len(cpus))])
@@ -69,11 +69,11 @@ def topology():
   s=Path(f'/sys/devices/system/cpu/cpu{i}/topology/thread_siblings_list').read_text().strip()
   if s!=f'{i},{i+16}': raise RuntimeError('Unexpected CPU topology: '+s)
 topology()
-candidate=(); since=time.monotonic(); hot=False
+candidate=(); since=time.monotonic(); hot=False; report=0
 try:
  while True:
   try:
-   t,v,stats=read()
+   t,v,stats,watts,rpm=read()
    if t>=85 or v>=65: hot=True
    if t<70 and v<60: hot=False
    if child and child.poll() is not None: stop(); last=None; since=time.monotonic()
@@ -100,6 +100,10 @@ try:
    eligible=[i for i in range(8,16) if loads[i+16]<10 and (i in mode or loads[i]<15)]
    target=tuple(sorted(sorted(eligible,key=lambda i:(i not in mode,loads[i+16],-i))[:limit])) if not hot else ()
    if target!=candidate: candidate=target; since=time.monotonic()
+   if time.monotonic()-report>=30:
+    reason='thermal stop' if hot else 'no free cores' if not target else 'waiting for stable load' if target!=mode else 'mining'
+    print(f'Status: CPU={t:.1f}C PSU={v:.1f}C DC={watts:.0f}W fan={rpm:.0f}RPM game={game} active={mode} target={target} reason={reason}',flush=True)
+    report=time.monotonic()
    if any(i not in target for i in mode):
     keep=tuple(i for i in mode if i in target)
     stop()
