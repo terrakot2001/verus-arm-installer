@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Verus Android installer v0.3 — based on terrakot2001/verus-arm-installer.
+# Verus Android installer v0.4 — based on terrakot2001/verus-arm-installer.
 # Designed for standard F-Droid Termux, ARM64 Android, without root.
 set -Eeuo pipefail
 
@@ -9,7 +9,7 @@ fail() { printf 'BLAD: %s\n' "$*" >&2; exit 1; }
 (( EUID != 0 )) || fail 'Nie uruchamiaj jako root.'
 if (( $# > 1 )); then fail 'Uzycie: bash install-android.sh [numer 1-20]'; fi
 if [[ ${1:-} == --help ]]; then
-  printf '%s\n' 'Uzycie: bash install-android.sh [numer 1-20]' 'Domyslnie: adaptacyjne 2-8 watkow, portfel terrakot2001, verus.farm:9999.'
+  printf '%s\n' 'Uzycie: bash install-android.sh [numer 1-20]' 'Domyslnie: adaptacyjne 2-8 watkow, portfel terrakot2001, verus.farm:9999. Automatyczna aktualizacja v0.3.'
   exit 0
 fi
 worker=${1:-${VERUS_WORKER:-}}
@@ -42,45 +42,72 @@ if [[ -n $features ]]; then
 else
   printf 'UWAGA: brak dostepu do CPU Features. Zgodnosc sprawdzimy testem minera.\n'
 fi
-# Never install an unguarded miner. The DUMP permission is granted once via ADB.
-dump=$(timeout 5 /system/bin/dumpsys thermalservice 2>/dev/null) ||
-  fail 'Brak dostepu do thermalservice. Na komputerze: adb shell pm grant com.termux android.permission.DUMP'
-[[ $dump == *"Current temperatures from HAL:"* && $dump == *"mName=AP"* && $dump == *"Thermal Status:"* ]] ||
-  fail 'Brak odczytu AP. Sprawdz Termux z F-Droid i uprawnienie DUMP.'
+# Try the sensor a few times before touching the configured service.
+valid_dump=0
+for attempt in 1 2 3; do
+  dump=$(timeout 5 /system/bin/dumpsys thermalservice 2>/dev/null || true)
+  if [[ $dump == *"Current temperatures from HAL:"* && $dump == *"mName=AP"* && $dump == *"Thermal Status:"* ]]; then
+    valid_dump=1
+    break
+  fi
+  sleep 1
+done
+(( valid_dump )) ||
+  fail 'Brak odczytu AP. Sprawdz Termux F-Droid i adb shell pm grant com.termux android.permission.DUMP.'
 base="$HOME/verus-android"
 service="$PREFIX/var/service/verus-android"
 boot="$HOME/.termux/boot/90-verus-android"
-# Re-running a completed installation with the same configuration is safe.
-# Do not overwrite any existing or unmanaged files.
-if [[ -f $base/.managed-v03 && -x $base/ctl && -f $base/config && -f $service/run && -f $boot ]]; then
-  if (
-      source "$base/config"
-      [[ $WORKER == "$worker" && $WALLET == "$wallet" && $POOL == "$pool" && $THREADS == "$threads" && $INITIAL == "$initial" ]]
-  ); then
-    printf 'Konfiguracja telefonu %s jest juz zainstalowana. Uruchamiam usluge.\n' "$worker"
+upgrade=0
+if [[ -f $base/.managed-v04 || -f $base/.managed-v03 ]]; then
+  [[ -d $base && ! -L $base && -f $base/config && -x $base/ctl && -f $base/controller.py && -f $service/run && -f $boot ]] ||
+    fail 'Niekompletna poprzednia instalacja. Nie nadpisuje.'
+  if [[ -f $base/.managed-v04 && -f $base/.managed-v03 ]]; then
+    fail 'Niejednoznaczna wersja instalacji.'
+  fi
+  source "$base/config"
+  [[ $WORKER == "$worker" ]] || fail 'Numer workera rozni sie od zainstalowanego.'
+  [[ ! -v VERUS_WALLET || $wallet == "$WALLET" ]] || fail 'Nie zmieniam istniejacego portfela.'
+  [[ ! -v VERUS_POOL || $pool == "$POOL" ]] || fail 'Nie zmieniam istniejacego poola.'
+  [[ ! -v VERUS_THREADS || $threads == "$THREADS" ]] || fail 'Nie zmieniam istniejacego limitu watkow.'
+  [[ ! -v VERUS_START_THREADS || $initial == "$INITIAL" ]] || fail 'Nie zmieniam istniejacego limitu startowego.'
+  wallet=$WALLET; pool=$POOL; threads=$THREADS; initial=$INITIAL
+  [[ $wallet =~ ^R[1-9A-HJ-NP-Za-km-z]{33}$ && $pool =~ ^stratum\+tcp://[A-Za-z0-9.-]+:[0-9]+$ && $threads =~ ^[1-8]$ && $initial =~ ^[1-8]$ ]] ||
+    fail 'Niepoprawna konfiguracja poprzedniej wersji.'
+  (( initial <= threads && threads <= available )) || fail 'Niepoprawny limit watkow dla tego telefonu.'
+  if [[ -f $base/.managed-v04 ]]; then
+    printf 'Worker %s ma juz v0.4. Uruchamiam usluge.\n' "$worker"
     exec "$base/ctl" start
   fi
-  fail 'Istnieje konfiguracja o innych ustawieniach. Nie nadpisuje jej automatycznie.'
+  upgrade=1
+  miner=$MINER
+  python_bin=$PYTHON
+  [[ $miner == /* && -x $miner && $python_bin == /* && -x $python_bin ]] ||
+    fail 'Brak poprzedniego minera lub Pythona.'
+  printf 'Aktualizacja workera %s z v0.3 do v0.4; zachowuje ustawienia i logi.\n' "$worker"
+else
+  for p in "$base" "$service" "$boot"; do
+    [[ ! -e $p && ! -L $p ]] || fail "Istnieje $p. Nie nadpisuje nieznanej instalacji."
+  done
 fi
-for p in "$base" "$service" "$boot"; do
-  [[ ! -e $p && ! -L $p ]] || fail "Istnieje $p. Nie nadpisuje poprzedniej instalacji."
-done
 printf 'Telefon: %s | pool: %s | worker: %s | watki start/max: %s/%s\n' "$worker" "$pool" "$worker" "$initial" "$threads"
 printf 'Adres wyplat: %s\n' "$wallet"
-pkg update -y
-pkg install -y curl ca-certificates coreutils procps util-linux termux-services python
-for name in ccminer primo-arm-miner primo; do
-  if pgrep -x "$name" >/dev/null 2>&1; then
-    fail "Dziala juz $name. Zatrzymaj poprzedni miner przed instalacja."
-  fi
-done
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-curl --proto '=https' --tlsv1.2 -fsSL https://primolab.dev/install.sh -o "$work/primo.sh"
-sh -n "$work/primo.sh"
-sh "$work/primo.sh"
-export PATH="$PREFIX/bin:$HOME/.local/bin:$HOME/bin:$PATH"
-miner=$(command -v primo-arm-miner || command -v primo || true)
+if (( ! upgrade )); then
+  pkg update -y
+  pkg install -y curl ca-certificates coreutils procps util-linux termux-services python
+  for name in ccminer primo-arm-miner primo; do
+    if pgrep -x "$name" >/dev/null 2>&1; then
+      fail "Dziala juz $name. Zatrzymaj poprzedni miner przed instalacja."
+    fi
+  done
+  curl --proto '=https' --tlsv1.2 -fsSL https://primolab.dev/install.sh -o "$work/primo.sh"
+  sh -n "$work/primo.sh"
+  sh "$work/primo.sh"
+  export PATH="$PREFIX/bin:$HOME/.local/bin:$HOME/bin:$PATH"
+  miner=$(command -v primo-arm-miner || command -v primo || true)
+  python_bin=$(command -v python3 || true)
+fi
 [[ $miner == /* && -x $miner ]] || fail 'Nie znaleziono pliku wykonywalnego Primo.'
 version_output=$("$miner" -V 2>&1) || fail 'Nie mozna wykonac Primo. Sprawdz ABI i biblioteki.'
 printf '%s\n' "$version_output"
@@ -88,7 +115,6 @@ printf '%s\n' "$version_output"
 dpkg --compare-versions "${BASH_REMATCH[1]}" ge 1.1.1 || fail 'Primo 1.1.1 lub nowszy jest wymagany.'
 [[ -x $PREFIX/share/termux-services/svlogger ]] || fail 'Brak loggera termux-services.'
 command -v flock >/dev/null || fail 'Brak flock.'
-python_bin=$(command -v python3 || true)
 [[ $python_bin == /* && -x $python_bin ]] || fail 'Brak Python 3.' 
 umask 077
 mkdir -p "$work/app" "$work/service/log"
@@ -113,7 +139,7 @@ exec flock -n -F "$base/miner.lock" "$PYTHON" "$base/controller.py" --miner "$MI
 MINE
 cat > "$work/app/controller.py" <<'PYCONTROLLER'
 #!/usr/bin/env python3
-"""Terra Android thermal guard for a Samsung A20e, no root."""
+"""Terra Android v0.4 thermal guard for a Samsung A20e, no root."""
 import argparse
 import ctypes
 import json
@@ -137,12 +163,17 @@ RAMP_SECONDS = 120.0
 REDUCE_SECONDS = 10.0
 RESUME_SECONDS = 15.0
 START_SECONDS = 5.0
+TIMEOUT_WINDOW = 7200.0
+LAST_SAFE_MAX_AGE = 10.0
+RELEASE = "0.4"
 
 @dataclass(frozen=True)
 class Sample:
     temp: float
     global_status: int
     ap_status: int
+    battery: float | None = None
+    real_battery: float | None = None
 
     @property
     def status(self):
@@ -162,9 +193,22 @@ def parse_thermal(text):
         raise ValueError("fresh temperatures missing")
     current = current.split("Current cooling devices from HAL:", 1)[0]
     values = []
+    battery = None
+    real_battery = None
     for line in re.findall(r"Temperature\s*\{([^}]+)\}", current):
         fields = dict(re.findall(r"(mValue|mType|mName|mStatus)\s*=\s*([^,\s]+)", line))
-        if fields.get("mName") != "AP" or fields.get("mType") != "0":
+        name = fields.get("mName")
+        if fields.get("mType") == "2" and name in ("BAT", "REALBAT"):
+            try:
+                batt = float(fields["mValue"])
+                if math.isfinite(batt) and -20 < batt <= 100:
+                    if name == "BAT":
+                        battery = batt
+                    else:
+                        real_battery = batt
+            except (KeyError, ValueError):
+                pass
+        if name != "AP" or fields.get("mType") != "0":
             continue
         try:
             temp = float(fields["mValue"])
@@ -176,7 +220,7 @@ def parse_thermal(text):
         values.append((temp, ap_status))
     if not values:
         raise ValueError("AP CPU sensor unavailable")
-    return Sample(max(v[0] for v in values), int(status.group(1)), max(v[1] for v in values))
+    return Sample(max(v[0] for v in values), int(status.group(1)), max(v[1] for v in values), battery, real_battery)
 
 def read_sample():
     p = subprocess.run(
@@ -193,6 +237,14 @@ class Policy:
         if not 1 <= initial <= maximum <= 8:
             raise ValueError("invalid thread limits")
         self.maximum = maximum
+        self.effective_maximum = maximum
+        self.timeout_count = 0
+        self.sensor_errors = 0
+        self.timeout_at_eight = []
+        self.cap_reason = "CONFIGURED"
+        self.last_valid = None
+        self.last_valid_at = None
+        self.resume_target = 1
         self.initial = initial
         self.threads = 0
         self.cooldown = False
@@ -202,17 +254,45 @@ class Policy:
         self.last_reduce = float("-inf")
         self.prev_temp = None
 
-    def _stop(self, reason):
+    def _stop(self, reason, resume_target=1):
+        self.resume_target = max(1, min(resume_target, self.effective_maximum))
         self.threads = 0
         self.cooldown = True
         self.cool_since = self.good_since = self.below_since = None
         return reason
 
-    def update(self, sample, now, running=False):
+    def update(self, sample, now, running=False, sensor_timeout=False):
         if sample is None:
+            self.sensor_errors += 1
             self.prev_temp = None
-            return self._stop("SENSOR_LOST")
+            resume_target = 1
+            if sensor_timeout:
+                self.timeout_count += 1
+                # A20e test: all 13 timeouts occurred at eight threads.
+                # Two timeouts at eight within 2 h enable a session-local cap.
+                if running and self.threads == 8:
+                    self.timeout_at_eight = [
+                        t for t in self.timeout_at_eight if now - t <= TIMEOUT_WINDOW
+                    ] + [now]
+                    if len(self.timeout_at_eight) >= 2:
+                        self.effective_maximum = min(self.effective_maximum, 7)
+                        self.cap_reason = "REPEATED_TIMEOUT_AT_8"
+                # Only one isolated timeout after a recent genuinely cool reading
+                # can use fast recovery. Missing/invalid readings still STOP.
+                if (
+                    running and self.threads > 1 and self.last_valid is not None
+                    and self.last_valid_at is not None
+                    and 0 <= now - self.last_valid_at <= LAST_SAFE_MAX_AGE
+                    and self.last_valid.temp < RESUME_BELOW
+                    and self.last_valid.status == 0
+                ):
+                    resume_target = max(1, min(self.threads - 1, self.effective_maximum))
+            # A second failed reading during recovery cancels fast recovery.
+            self.last_valid = None
+            self.last_valid_at = None
+            return self._stop("SENSOR_TIMEOUT" if sensor_timeout else "SENSOR_LOST", resume_target)
         temp, status = sample.temp, sample.status
+        self.last_valid, self.last_valid_at = sample, now
         rapid_rise = self.prev_temp is not None and temp - self.prev_temp > 1.0
         self.prev_temp = temp
         if temp >= HARD_STOP or status >= 2:
@@ -224,8 +304,8 @@ class Policy:
                 if now - self.cool_since >= RESUME_SECONDS:
                     self.cooldown = False
                     self.cool_since = self.below_since = None
-                    self.threads = 1
-                    return "RESUME"
+                    self.threads = min(self.resume_target, self.effective_maximum)
+                    return "RECOVER_SENSOR" if self.threads > 1 else "RESUME"
             else:
                 self.cool_since = None
             return "COOLING"
@@ -235,7 +315,7 @@ class Policy:
                 if self.good_since is None:
                     self.good_since = now
                 if now - self.good_since >= START_SECONDS:
-                    self.threads = self.initial
+                    self.threads = min(self.initial, self.effective_maximum)
                     self.good_since = None
                     return "START"
             else:
@@ -258,11 +338,11 @@ class Policy:
             return "WAIT_STABLE"
         if self.below_since is None:
             self.below_since = now
-        if now - self.below_since >= RAMP_SECONDS and self.threads < self.maximum:
+        if now - self.below_since >= RAMP_SECONDS and self.threads < self.effective_maximum:
             self.threads += 1
             self.below_since = None
             return "INCREASE"
-        return "RAMP_WAIT" if self.threads < self.maximum else "MAX_THREADS"
+        return "RAMP_WAIT" if self.threads < self.effective_maximum else "MAX_THREADS"
 
 def parent_death_guard(parent_pid):
     # The miner must not survive an unexpectedly killed controller.
@@ -284,6 +364,8 @@ class Miner:
         self.failures = 0
         self.retry_at = 0.0
         self.launched_at = 0.0
+        self.starts = 0
+        self.unexpected_exits = 0
 
     def reap(self, now):
         if self.proc is None:
@@ -295,6 +377,7 @@ class Miner:
             return
         self.proc = None
         self.threads = 0
+        self.unexpected_exits += 1
         self._failure(now, f"miner exited rc={rc}")
 
     def _failure(self, now, reason):
@@ -337,6 +420,7 @@ class Miner:
             self._failure(now, f"miner launch failed: {exc}")
             return
         self.threads = target
+        self.starts += 1
         self.launched_at = now
         print(f"[Terra Android] worker={self.args.worker}; started {target} threads, PID={self.proc.pid}", flush=True)
 
@@ -366,27 +450,36 @@ def run(args):
             miner.reap(start)
             sample = None
             error = None
+            sensor_timeout = False
             try:
                 sample = read_sample()
+            except subprocess.TimeoutExpired as exc:
+                sensor_timeout = True
+                error = str(exc)
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 error = str(exc)
             if stopping:
                 break
             now = time.monotonic()
-            reason = policy.update(sample, now, running=miner.proc is not None)
+            reason = policy.update(sample, now, running=miner.proc is not None, sensor_timeout=sensor_timeout)
             miner.apply(policy.threads, now)
             # If controller dies, PR_SET_PDEATHSIG kills the miner as a second line of defense.
             state = {
-                "worker": args.worker, "controller_pid": os.getpid(),
+                "release": RELEASE, "worker": args.worker, "controller_pid": os.getpid(),
                 "updated_at": time.time(),
                 "temperature_ap_c": sample.temp if sample else None,
+                "temperature_bat_c": sample.battery if sample else None,
+                "temperature_realbat_c": sample.real_battery if sample else None,
                 "thermal_status": sample.status if sample else None,
                 "desired_threads": policy.threads, "active_threads": miner.threads,
-                "max_threads": args.maximum, "reason": reason,
+                "max_threads": args.maximum, "effective_max_threads": policy.effective_maximum,
+                "cap_reason": policy.cap_reason, "reason": reason,
+                "sensor_timeouts": policy.timeout_count, "sensor_errors": policy.sensor_errors,
+                "miner_starts": miner.starts, "unexpected_miner_exits": miner.unexpected_exits,
                 "miner_pid": miner.proc.pid if miner.proc else None, "sensor_error": error,
             }
             write_status(path, state)
-            key = (reason, policy.threads, miner.threads, error)
+            key = (reason, policy.threads, miner.threads, policy.effective_maximum, policy.sensor_errors, miner.starts, error)
             if key != last_key or now - last_log >= 30:
                 print("[Terra Android] " + json.dumps(state, ensure_ascii=False), flush=True)
                 last_log, last_key = now, key
@@ -394,9 +487,11 @@ def run(args):
     finally:
         miner.stop()
         write_status(path, {
-            "worker": args.worker, "controller_pid": os.getpid(), "updated_at": time.time(),
+            "release": RELEASE, "worker": args.worker, "controller_pid": os.getpid(), "updated_at": time.time(),
             "active_threads": 0, "desired_threads": 0, "max_threads": args.maximum,
             "reason": "CONTROLLER_STOPPED", "miner_pid": None,
+            "effective_max_threads": policy.effective_maximum,
+            "sensor_timeouts": policy.timeout_count, "sensor_errors": policy.sensor_errors,
         })
         print("[Terra Android] Controller stopped; miner terminated.", flush=True)
 
@@ -422,6 +517,97 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 PYCONTROLLER
+cat > "$work/app/report.py" <<'PYREPORT'
+"""Summarize retained runit logs from Terra Android v0.4 (local only)."""
+import collections
+import datetime
+import json
+from pathlib import Path
+import re
+import statistics
+import sys
+
+def timestamp(line):
+    m = re.match(r"(\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}(?:\.\d+)?)", line)
+    if not m:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(m[1].replace("_", "T")).replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+def main(directory):
+    paths = sorted(p for p in directory.iterdir() if p.is_file() and re.fullmatch(r"@[0-9a-f]{24}\.[su]", p.name))
+    if (directory / "current").is_file():
+        paths.append(directory / "current")
+    states, hashes = [], []
+    accepted = rejected = dev = starts = timeouts = 0
+    start_at = end_at = None
+    active_release = None
+    for path in paths:
+        with path.open(encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                line = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+                t = timestamp(line)
+                if t is None:
+                    continue
+                state = None
+                if "[Terra Android] {" in line:
+                    try:
+                        state = json.loads(line.split("[Terra Android] ", 1)[1])
+                    except (ValueError, IndexError):
+                        pass
+                if state is not None:
+                    active_release = state.get("release")
+                if state and active_release == "0.4":
+                    if start_at is None:
+                        start_at = t
+                    states.append((t, state))
+                    timeouts += state.get("reason") == "SENSOR_TIMEOUT"
+                if start_at is None or active_release != "0.4":
+                    continue
+                end_at = t
+                m = re.search(r"Total: (\d+(?:\.\d+)?) ([kMGT]?H)/s", line)
+                if m:
+                    v = float(m[1]) * {"H": 1e-6, "kH": 1e-3, "MH": 1, "GH": 1e3, "TH": 1e6}[m[2]]
+                    hashes.append(v)
+                accepted += bool(re.search(r"\bAccepted share \d+/", line))
+                rejected += bool(re.search(r"\bRejected share\b", line))
+                dev += "Accepted dev-fee share" in line
+                starts += bool(re.search(r"\[Terra Android\] worker=.*; started \d+ threads", line))
+    if start_at is None or end_at is None:
+        print("Brak zapisanych raportow v0.4.")
+        return 0
+    duration = max(0, end_at - start_at)
+    print(f"Terra Android v0.4 | zachowane logi: {duration / 3600:.2f} h")
+    print(f"Udzialy zaakceptowane: {accepted}; odrzucone (zdarzenia): {rejected}; dev-fee: {dev}")
+    print(f"Starty minera: {starts}; timeouty czujnika: {timeouts}")
+    if hashes:
+        print(f"Hashrate (srednia z {len(hashes)} odczytow): {statistics.mean(hashes):.3f} MH/s; max: {max(hashes):.3f} MH/s")
+    for field, name in (("temperature_ap_c", "AP"), ("temperature_bat_c", "BAT"), ("temperature_realbat_c", "REALBAT")):
+        values = [s[field] for _, s in states if isinstance(s.get(field), (int, float))]
+        if values:
+            print(f"{name}: srednia z zapisow {statistics.mean(values):.1f} C; min/max {min(values):.1f}/{max(values):.1f} C")
+    times = collections.Counter()
+    for i, (t, state) in enumerate(states):
+        end = states[i+1][0] if i+1 < len(states) else end_at
+        # Never infer activity over a long gap (e.g. phone off).
+        dt = max(0, min(40, end - t))
+        times[state.get("active_threads", 0)] += dt
+    total = sum(times.values())
+    if total:
+        print("Przyblizony czas wedlug zapisanych stanow:")
+        for threads, seconds in sorted(times.items()):
+            print(f"  {threads} watkow: {seconds/60:.1f} min ({seconds/total*100:.1f}%)")
+    if states:
+        print(f"Ostatni limit watkow: {states[-1][1].get('effective_max_threads', 'brak danych')}")
+    print("Raport dotyczy tylko logow nadal zachowanych przez logger; nie jest pomiarem poola.")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1])))
+PYREPORT
 cat > "$work/app/ctl" <<'CTL'
 #!/data/data/com.termux/files/usr/bin/bash
 # Control only the service managed by this installer.
@@ -451,7 +637,7 @@ running_controller() {
   exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
   expected=$(readlink -f "$PYTHON")
   [[ -z $exe || $exe == "$expected" ]] || return 1
-  "$PYTHON" -c 'import json,sys,time; s=json.load(open(sys.argv[1])); sys.exit(0 if s.get("controller_pid")==int(sys.argv[2]) and 0 <= time.time()-s.get("updated_at",0) <= 15 and s.get("reason")!="CONTROLLER_STOPPED" else 1)' "$base/status.json" "$pid" 2>/dev/null
+  "$PYTHON" -c 'import json,sys,time; s=json.load(open(sys.argv[1])); sys.exit(0 if s.get("controller_pid")==int(sys.argv[2]) and 0 <= time.time()-s.get("updated_at",0) <= 15 and s.get("release")=="0.4" and s.get("reason")!="CONTROLLER_STOPPED" else 1)' "$base/status.json" "$pid" 2>/dev/null
 }
 start() {
   [[ -f $service/run ]] || { echo 'Brak uslugi.' >&2; return 1; }
@@ -518,13 +704,14 @@ case "${1:-status}" in
   stop) stop ;;
   restart) stop; start ;;
   status)
-    printf 'Worker: %s | Maks. watki: %s | Pool: %s\n' "$WORKER" "$THREADS" "$POOL"
+    printf 'Terra Android v0.4 | Worker: %s | Maks. watki: %s | Pool: %s\n' "$WORKER" "$THREADS" "$POOL"
     if [[ -e $service/down ]]; then echo 'Autostart: OFF'; else echo 'Autostart: ON'; fi
     sv status "$service"
     if [[ -f $base/status.json ]]; then "$PYTHON" -m json.tool "$base/status.json"; else echo "Brak raportu kontrolera."; fi
     ;;
   log) exec tail -n 30 -F "$log" ;;
-  *) echo 'Uzycie: ctl start|stop|restart|status|log' >&2; exit 2 ;;
+  report) exec "$PYTHON" "$base/report.py" "$LOGDIR/sv/verus-android" ;;
+  *) echo 'Uzycie: ctl start|stop|restart|status|log|report' >&2; exit 2 ;;
 esac
 CTL
 cat > "$work/service/run" <<'RUN'
@@ -543,24 +730,67 @@ cat > "$work/boot" <<'BOOT'
 termux-wake-lock || exit 1
 . "$PREFIX/etc/profile.d/start-services.sh"
 BOOT
-touch "$work/app/.managed-v03"
+touch "$work/app/.managed-v04"
 chmod 700 "$work/app/mine" "$work/app/ctl" "$work/service/run" "$work/boot"
 bash -n "$work/app/mine"
 bash -n "$work/app/ctl"
 sh -n "$work/service/run"
 sh -n "$work/boot"
-"$python_bin" -m py_compile "$work/app/controller.py"
-"$python_bin" "$work/app/controller.py" --check || fail 'Nie mozna potwierdzic czujnika AP.'
-mkdir -p "$PREFIX/var/service" "$HOME/.termux/boot"
-# Initial installation only: never replace an existing configuration.
-mv -Tn "$work/app" "$base"
-[[ ! -e $work/app ]] || fail 'Katalog instalacji pojawil sie podczas instalacji.'
-mv -Tn "$work/service" "$service"
-[[ ! -e $work/service ]] || fail 'Usluga pojawila sie podczas instalacji.'
-mv -Tn "$work/boot" "$boot"
-[[ ! -e $work/boot ]] || fail 'Skrypt boot pojawil sie podczas instalacji.'
-printf '\nZainstalowano worker %s. Uruchamiam kontroler termiczny i autostart...\n' "$worker"
-printf '%s\n' 'Profil: <72 C zwiekszaj po 120 s; 72-75 C utrzymuj; >75 C zmniejszaj; >=78 C STOP. Wznowienie <68 C. Brak odczytu = STOP.'
-"$base/ctl" start
-printf '\n%s\n' 'Gotowe. Upewnij sie, ze Termux:Boot zostal otwarty raz i nie jest usypiany przez Androida.'
-printf '%s\n' 'Status: ~/verus-android/ctl status' 'Log: ~/verus-android/ctl log' 'Stop: ~/verus-android/ctl stop' 'Start: ~/verus-android/ctl start'
+"$python_bin" -m py_compile "$work/app/controller.py" "$work/app/report.py"
+sensor_ok=0
+for attempt in 1 2 3; do
+  if "$python_bin" "$work/app/controller.py" --check; then sensor_ok=1; break; fi
+  sleep 1
+done
+(( sensor_ok )) || fail 'Nie mozna potwierdzic czujnika AP.' 
+if (( upgrade )); then
+  # The service and boot script are unchanged. Keep runit and its log history.
+  # Move the old application directory only after a verified clean stop.
+  backup_root="$HOME/verus-android-backups"
+  mkdir -p "$backup_root"
+  chmod 700 "$backup_root"
+  backup=$(mktemp -d "$backup_root/v0.3.XXXXXXXX")
+  printf 'Kopia poprzedniej instalacji: %s\n' "$backup"
+  "$base/ctl" stop || fail 'Nie potwierdzono zatrzymania starej uslugi; nie aktualizuje.'
+  flock -n "$base/miner.lock" true ||
+    fail 'Stary kontroler nadal ma blokade; nie aktualizuje.'
+  for name in ccminer primo-arm-miner primo; do
+    if pgrep -x "$name" >/dev/null 2>&1; then
+      fail "Miner $name nadal dziala; nie aktualizuje."
+    fi
+  done
+  [[ -e $service/down ]] || fail 'Stara usluga nie jest wylaczona.'
+  mv -T "$base" "$backup" || fail 'Nie udalo sie zachowac starej instalacji.'
+  if ! mv -Tn "$work/app" "$base" || [[ -e $work/app ]]; then
+    if [[ ! -e $base && ! -L $base ]]; then
+      mv -Tn "$backup" "$base" || true
+    fi
+    fail "Nie udalo sie wdrozyc v0.4. Kopia v0.3: $backup; usluga pozostaje wylaczona."
+  fi
+  if ! "$base/ctl" start; then
+    # Roll back only after we have confirmed the new guard is stopped.
+    if "$base/ctl" stop && flock -n "$base/miner.lock" true; then
+      failed=$(mktemp -d "$backup_root/failed-v0.4.XXXXXXXX")
+      if mv -T "$base" "$failed" && mv -Tn "$backup" "$base" && [[ ! -e $backup ]]; then
+        fail "Wdrozenie v0.4 nie powiodlo sie; v0.3 przywrocona, ale zatrzymana. Diagnostyka: $failed"
+      fi
+    fi
+    fail "Nie potwierdzono aktualizacji. Kopia poprzednich plikow: $backup. Nie uruchamiaj drugiego minera."
+  fi
+  printf 'Aktualizacja zakonczona. Poprzednie pliki: %s\n' "$backup"
+else
+  mkdir -p "$PREFIX/var/service" "$HOME/.termux/boot"
+  # Initial installation only: never replace an existing configuration.
+  mv -Tn "$work/app" "$base"
+  [[ ! -e $work/app ]] || fail 'Katalog instalacji pojawil sie podczas instalacji.'
+  mv -Tn "$work/service" "$service"
+  [[ ! -e $work/service ]] || fail 'Usluga pojawila sie podczas instalacji.'
+  mv -Tn "$work/boot" "$boot"
+  [[ ! -e $work/boot ]] || fail 'Skrypt boot pojawil sie podczas instalacji.'
+  printf '\nZainstalowano worker %s. Uruchamiam kontroler termiczny i autostart...\n' "$worker"
+  "$base/ctl" start
+fi
+printf '%s\n' 'Profil v0.4: <72 C zwiekszaj po 120 s; 72-75 C utrzymuj; >75 C zmniejszaj; >=78 C STOP. Wznowienie <68 C. Brak odczytu = STOP.'
+printf '%s\n' 'Po izolowanym timeout: mozliwe szybsze wznowienie. Powtarzajace sie timeouty na 8 watkach: limit 7 do restartu kontrolera.'
+printf '%s\n' 'Gotowe. Upewnij sie, ze Termux:Boot zostal otwarty raz i nie jest usypiany przez Androida.'
+printf '%s\n' 'Status: ~/verus-android/ctl status' 'Log: ~/verus-android/ctl log' 'Raport: ~/verus-android/ctl report' 'Stop: ~/verus-android/ctl stop' 'Start: ~/verus-android/ctl start'
