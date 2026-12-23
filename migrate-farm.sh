@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Terra Farm Migration v0.1. Single device at a time; no root or data deletion.
+# Terra Farm Migration v0.2. Single device at a time; no root or data deletion.
 set -Eeuo pipefail
 umask 077
 REPO=https://raw.githubusercontent.com/terrakot2001/verus-arm-installer
@@ -66,6 +66,146 @@ pc_provision() {
     bash "$work/provision.sh" "$action" "$@"
   fi
 }
+# Interactive discovery/pairing for Android 11 wireless debugging.
+# Never touch adb kill-server or disconnect other phones.
+valid_endpoint() {
+  local endpoint="$1" ip port
+  [[ $endpoint =~ ^192\.168\.0\.([1-9][0-9]{0,2}):([1-9][0-9]{0,4})$ ]] || return 1
+  ip=${BASH_REMATCH[1]}; port=${BASH_REMATCH[2]}
+  (( 10#$ip <= 254 && 10#$port <= 65535 ))
+}
+service_serial() {
+  [[ $1 =~ ^adb-([A-Za-z0-9]+)-[A-Za-z0-9_-]+$ ]] || return 1
+  printf '%s\n' "${BASH_REMATCH[1]}"
+}
+allowed_candidate() {
+  local worker="$1" serial="$2" ip="$3" f saved existing_ip user
+  [[ $serial =~ ^[A-Za-z0-9]+$ ]] || return 1
+  if [[ $worker == 1 ]]; then
+    [[ $serial == R58N32C7V4A ]] || return 1
+  else
+    [[ $serial != R58N32C7V4A ]] || return 1
+  fi
+  local base="$HOME/.config/verus-farm"
+  if [[ -f "$base/provision-serials/$worker" ]]; then
+    [[ $(cat "$base/provision-serials/$worker") == "$serial" ]] || return 1
+  fi
+  for f in "$base"/provision-serials/*; do
+    [[ -f $f && ${f##*/} != "$worker" ]] || continue
+    saved=$(cat "$f")
+    [[ $serial != "$saved" ]] || return 1
+  done
+  for f in "$base"/targets/*; do
+    [[ -f $f && ${f##*/} != "$worker" ]] || continue
+    read -r existing_ip user < "$f" || continue
+    [[ $ip != "$existing_ip" ]] || return 1
+  done
+}
+wizard_candidates() {
+  local worker="$1" name type ep serial ip table devices row alias
+  local -a pairing=() connected=()
+  table=$(timeout 8s adb mdns services 2>/dev/null) || return 1
+  devices=$(timeout 8s adb devices 2>/dev/null) || return 1
+  while read -r name type ep _; do
+    valid_endpoint "${ep:-}" || continue
+    serial=$(service_serial "${name:-}") || continue
+    ip=${ep%:*}
+    allowed_candidate "$worker" "$serial" "$ip" || continue
+    case "$type" in
+      _adb-tls-pairing._tcp|_adb-tls-pairing._tcp.)
+        pairing+=("$serial $name $ep PAIR");;
+      _adb-tls-connect._tcp|_adb-tls-connect._tcp.)
+        alias="$name._adb-tls-connect._tcp"
+        if awk -v a="$alias" -v e="$ep" '($1==a || $1==e) && $2=="device" {ok=1} END{exit !ok}' <<< "$devices"; then
+          connected+=("$serial $name $ep CONNECTED")
+        fi;;
+    esac
+  done <<< "$table"
+  # If a user opened the pairing dialog, prefer this explicit intent.
+  if (( ${#pairing[@]} )); then printf '%s\n' "${pairing[@]}" | sort -u
+  elif (( ${#connected[@]} )); then printf '%s\n' "${connected[@]}" | sort -u
+  fi
+}
+wizard_link() {
+  local sn="$1" expected_ip="$2" name type ep actual alias
+  local table deadline=$((SECONDS+45))
+  while (( SECONDS < deadline )); do
+    table=$(timeout 8s adb mdns services 2>/dev/null || true)
+    while read -r name type ep _; do
+      [[ $type == _adb-tls-connect._tcp || $type == _adb-tls-connect._tcp. ]] || continue
+      valid_endpoint "${ep:-}" || continue
+      [[ ${ep%:*} == "$expected_ip" && $(service_serial "$name" || true) == "$sn" ]] || continue
+      alias="$name._adb-tls-connect._tcp"
+      for actual in "$alias" "$ep"; do
+        if [[ $(timeout 4s adb -s "$actual" get-state 2>/dev/null || true) == device ]] &&
+           [[ $(timeout 4s adb -s "$actual" shell getprop ro.serialno 2>/dev/null | tr -d '\r\n' || true) == "$sn" ]]; then
+          printf '%s\n' "$actual"
+          return
+        fi
+      done
+      printf 'Lacze z aktualnym portem %s...\n' "$ep" >&2
+      timeout 8s adb connect "$ep" >&2 || true
+      if [[ $(timeout 4s adb -s "$ep" get-state 2>/dev/null || true) == device ]] &&
+         [[ $(timeout 4s adb -s "$ep" shell getprop ro.serialno 2>/dev/null | tr -d '\r\n' || true) == "$sn" ]]; then
+        printf '%s\n' "$ep"
+        return
+      fi
+    done <<< "$table"
+    sleep 2
+  done
+  return 1
+}
+pc_wizard() {
+  pc_only
+  local worker="$1" table i selected sn name ep kind answer actual deadline
+  local -a rows=()
+  valid_worker "$worker"
+  [[ ! -f "$HOME/.config/verus-farm/targets/$worker" ]] || fail "Worker $worker jest juz zarejestrowany. Wybierz wolny numer."
+  for tool in adb timeout sort awk; do command -v "$tool" >/dev/null || fail "Brakuje $tool."; done
+  timeout 10s adb start-server
+  printf '\nKROK 1. Telefon %s: ustawienia -> opcje programisty -> debugowanie bezprzewodowe.\n' "$worker"
+  printf 'Wlacz Wi-Fi NETIASPOT-Ahn6 i otworz okno "Sparuj urządzenie przy pomocy kodu parowania". Pozostaw je otwarte.\n'
+  printf 'Wykrywam niezarejestrowane telefony przez mDNS (ok. 60 s)...\n'
+  deadline=$((SECONDS+60))
+  while (( SECONDS < deadline )); do
+    table=$(wizard_candidates "$worker" || true)
+    if [[ -n $table ]]; then mapfile -t rows <<< "$table"; break; fi
+    sleep 2
+  done
+  (( ${#rows[@]} )) || fail 'Nie wykryto nowego telefonu. Sprawdz okno parowania i Wi-Fi, potem uruchom wizard ponownie.'
+  printf '\nKROK 2. Wykryte urzadzenia:\n'
+  for i in "${!rows[@]}"; do
+    read -r sn name ep kind <<< "${rows[i]}"
+    printf '  %s) %s  %s  %s\n' "$((i+1))" "$sn" "$ep" "$kind"
+  done
+  if (( ${#rows[@]} > 1 )); then
+    printf 'Wybierz numer pozycji: '; read -r selected </dev/tty || fail 'Anulowano.'
+    [[ $selected =~ ^[1-9][0-9]{0,2}$ ]] && (( 10#$selected <= ${#rows[@]} )) || fail 'Niepoprawny wybor.'
+    i=$((10#$selected-1))
+  else
+    i=0
+  fi
+  read -r sn name ep kind <<< "${rows[i]}"
+  printf 'Wybrano worker %s, Samsung %s, %s. Wpisz TAK, aby kontynuowac: ' "$worker" "$sn" "$ep"
+  read -r answer </dev/tty || fail 'Anulowano.'
+  [[ $answer == TAK ]] || { printf 'Anulowano.\n'; return; }
+  allowed_candidate "$worker" "$sn" "${ep%:*}" || fail 'Zmiana przydzialu urzadzen. Nie kontynuuje.'
+  if [[ $kind == PAIR ]]; then
+    printf '\nKROK 3. Wpisz aktualny szesciocyfrowy kod z telefonu (ADB zapyta o kod).\n'
+    # Do not place the pairing code in arguments, files or shell history.
+    timeout --foreground 90s adb pair "$ep" </dev/tty ||
+      fail 'Nie udalo sie sparowac. Wygeneruj nowy kod na telefonie i uruchom wizard ponownie.'
+  else
+    printf '\nKROK 3. Telefon juz jest sparowany. Pomijam ponowne parowanie.\n'
+  fi
+  printf '\nKROK 4. Szukam portu polaczenia ADB i weryfikuje tozsamosc telefonu...\n'
+  actual=$(wizard_link "$sn" "${ep%:*}") ||
+    fail 'Brak potwierdzonego polaczenia ADB. Sprawdz aktualny port w telefonie; ponow wizard.'
+  printf 'Polaczenie potwierdzone: %s (%s).\n' "$actual" "$sn"
+  printf '\nKROK 5. Przygotowuje TYLKO worker %s.\n' "$worker"
+  pc_provision prepare "$worker" "$actual"
+}
+
 managed_version() {
   local count=0 candidate
   VERSION=legacy
@@ -359,8 +499,9 @@ phone_migrate() {
 }
 usage() {
   cat <<'HELP'
-Terra Farm Migration v0.1
+Terra Farm Migration v0.2
 PC:
+  bash migrate-farm.sh wizard NR            # wykrycie, kod parowania, polaczenie i przygotowanie
   bash migrate-farm.sh scan                 # ADB/mDNS i lista workera SSH
   bash migrate-farm.sh prepare NR [ADB_ID]  # przygotuj wybrany telefon; generuje komende do Termuksa
   bash migrate-farm.sh cache [ADB_ID]      # tylko gdy brakuje juz skopiowanych APK
@@ -374,6 +515,7 @@ HELP
 }
 action=${1:-help}; shift || true
 case "$action" in
+  wizard) [[ $# == 1 ]] || fail 'Uzyj wizard NR'; pc_wizard "$1";;
   scan) [[ $# == 0 ]] || fail 'Uzyj scan'; pc_scan;;
   prepare|wifi-clean) [[ $# -ge 1 && $# -le 2 ]] || fail "Uzyj $action NR [ADB_ID]"; pc_provision "$action" "$@";;
   cache) [[ $# -le 1 ]] || fail 'Uzyj cache [ADB_ID]'; pc_provision cache "$@";;
