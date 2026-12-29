@@ -1,64 +1,112 @@
-# Terra Farma v0.6 — A20e / Android 13 TEST
+# Terra Android v0.6 – Android 13 Adaptive r2 (TEST)
 
-**Jeden nowy telefon, tryb obserwacji, bez automatycznego kopania przy instalacji.** To aplikacyjny kontroler, nie firmware. Działające telefony z Android 11/v0.4 pozostają bez zmian. Nie uruchamiaj tego na nich, ani na telefonie z uszkodzoną grafiką. Kod bazuje na oryginalnym `install-android.sh` v0.4 z repozytorium terrakot2001/verus-arm-installer, commit 768becf93f9731badfcef2a038eea8b51bd4d23e, SHA256 4a5ff9b85882cf3ae5b641050b0ced3e23a832e86de896fe5036029f1ae920e4 (zgodna z przesłanym provision-phone.sh). Moduł farm-access.sh jest dokładnie przesłaną wersją v0.1. Zachowano usługę verus-android, katalog ~/verus-android, logi runit, polecenia ctl, SSH z kluczem na porcie 8022 oraz format raportów. Wersja v0.5 preview była diagnostyką autostartu jednego innego telefonu przez Magisk; nie przenosimy tego modułu.
+Instalator dla **Samsung Galaxy A20e / SM-A202F, Android 13 (SDK 33), Termux ARM64**.
+Nie wgrywa firmware, nie używa roota ani Magiska, nie zmienia SELinux, zabezpieczeń
+termicznych, emulacji baterii ani ustawień ADB Wi-Fi. Nie migruje działających
+workerów v0.4/v0.6. Wszystkie nowe instalacje zaczynają **od 0 wątków**.
+Limit na czas testów 2 wątki, start 1. Te progi nie są certyfikacją bezpieczeństwa.
 
-## 1. Stan urządzenia
-Test na jednym urządzeniu potwierdził Termux, Termux:Boot, Termux:API, DUMP, narzędzia Pythona i SSH, działające lokalne `/system/bin/dumpsys thermalservice` (CPU0/CPU1 = 39°C, status 0) oraz `termux-battery-status` (28°C, GOOD, PLUGGED_USB, 100%). Nie używamy pamięci podręcznej HAL (57°C), nie podstawiamy AP ani REALBAT. Nie ma pewności, że CPU0 i CPU1 reprezentują niezależne czujniki lub najgorętszy punkt. Zgłoszenie GOOD nie jest testem kondycji zużytego ogniwa. Jeśli bateria jest uszkodzona, spuchnięta albo niestabilna, przerwij; nie uruchamiaj minera. Profil NIE jest dla zasilania bez baterii. Zewnętrzny nadzór sprzętowy nadal wskazany.
+## Obsługa ROM-ów
+- crDroid / LineageOS 20 / AOSP / GSI i inne ROM-y Android 13: wykrywanie według SDK
+  i kodu urządzenia a20e/a20eea (również vendor), nie nazwy ROM-u. Nazwy marketingowe
+  mogą się różnić. Niezgodny znany model Samsung jest odrzucany.
+- Żądanie lokalnego `dumpsys thermalservice` z Termuksa. Tylko bieżąca sekcja HAL,
+  z potwierdzonym brakiem override, globalnym statusem i czujnikami typu CPU.
+  Bierzemy maksimum ze wszystkich czujników CPU, także przy jednym lub wielu czujnikach
+  o nietypowych nazwach. GPU, SKIN, czujniki cache i nieopisane strefy sysfs NIE są
+  zamiennikami CPU. Nie ma sztucznego AP/REALBAT.
+- Bateria: preferowane lokalne `dumpsys battery` (odrzuca m.in. UPDATES STOPPED),
+  alternatywnie Termux:API, gdy natywna usługa jest niedostępna. Przy błędnym/
+  symulowanym natywnym odczycie nie przechodzi automatycznie na API. Samo API nie
+  dowodzi, że bateria jest fizycznie obecna ani że firmware nie emuluje odczytów.
+- Trzy poprawne próbki, z których powstaje profil (fingerprint, źródło BAT i komplet CPU).
+  Zmiana fingerprintu przy restarcie, zmiana zestawu CPU, błąd lub timeout => brak zgody
+  na kopanie. Nie zmieniamy źródła podczas pracy. Utrata zasilania/danych rozbraja.
+- Warianty bez czytelnej lokalnej telemetrii nie są obsługiwane. Skrypt nie próbuje
+  uzyskać roota, zgadywać jednostek ani korzystać z odczytów ADB jako zamiennika.
+  Testy są symulacjami różnych formatów, nie potwierdzeniem działania na każdym ROM-ie.
 
-## 2. Przygotowanie na CachyOS (bez zmian w działającej farmie)
-Rozpakuj ZIP, przejdź do katalogu Terra_Farma_v0.6_A20e_test. Telefon pod USB, debugowanie autoryzowane. Polecenie:
+## 1. PC (CachyOS)
+Nowy telefon, autoryzowane ADB (USB lub sparowane Wi-Fi). Uruchom:
 ```bash
+adb devices -l
 bash prepare-v06.sh auto ADB_ID
 ```
-`auto` wybiera pierwszy wolny numer 2–20 w istniejącym rejestrze, zapisanych serialach i known_hosts; sprawdź ręcznie, czy nie ma anonimowych/niezarejestrowanych telefonów z tym numerem. Numer można podać jawnie zamiast auto. ADB_ID oznacza identyfikator z adb devices -l. Skrypt nie przypisuje numeru w rejestrze, weryfikuje model, Android, obecność trzech APK, istniejący klucz publiczny i nie nadpisuje istniejącego katalogu na telefonie. Nie kopiuje prywatnego klucza. Wymaga dotychczasowych kluczy farmy; jeśli ich nie ma, przerwie. Zapisuje tylko pliki instalacyjne w Download/terra-v06-NR.
+Zastąp ADB_ID identyfikatorem konkretnego telefonu z listy. Zamiast auto można podać
+wolny numer 1–20. Auto wybiera wolny 2–20 z lokalnego rejestru. Sprawdź również
+telefony niezarejestrowane. Program potwierdzi serial, SDK, model, ROM i ABI,
+nie nadpisze istniejącej rejestracji. Po potwierdzeniu nada tylko DUMP, umożliwiające
+odczyt diagnostyczny. Jeżeli nie ma Termux i Termux:Boot, spróbuje użyć wcześniej
+zweryfikowanej pamięci cache farmy. Gdy jej nie ma, zainstaluj oficjalne aplikacje
+z tego samego źródła (np. F-Droid). Nie odinstalowuje aplikacji ani danych.
+Do telefonu kopiuje wyłącznie publiczny klucz SSH i paczkę z sumami SHA256.
 
-## 3. W Termux (scrcpy)
-Wykonaj:
+## 2. Telefon
+Otwórz Termux:Boot raz, następnie Termux. Wykonaj `termux-setup-storage` i zezwól
+na dostęp do plików. Wklej dokładnie komendę wydrukowaną przez prepare, np. dla
+workera 12:
 ```bash
-termux-setup-storage
+cd /sdcard/Download/terra-v06-12 && sha256sum -c SHA256SUMS && bash install-phone.sh
 ```
-Zezwól na dostęp do plików. Następnie wklej polecenie **wydrukowane przez prepare-v06.sh**, np. gdy otrzymasz worker 3:
-```bash
-bash /sdcard/Download/terra-v06-3/install-phone.sh
-```
-Sprawdź numer, publiczny adres wypłat VRSC z dotychczasowej konfiguracji i pool, potwierdź TAK. To projektowy instalator farmy Terra: domyślny adres wypłat jest adresem właściciela tej farmy (już używanym w repozytorium); inni użytkownicy muszą dostosować adres w installerze przed uruchomieniem. Instalator pobierze oficjalny instalator Primo (HTTPS), wyświetli sumę i poprosi drugi raz o świadomą zgodę. To suma informacyjna; upstream weryfikuje pobierane binarium. Primo musi mieć wersję >=1.1.1. Nie uruchamia kopania. Instalator sprawdza aktualny odczyt, instaluje pliki wyłącznie na świeżym a20e Android13 i włącza kontroler oraz niezależną usługę SSH identyczną jak w v0.4. Brak arm oznacza 0 wątków. Przy błędzie nie kasuj katalogów ani nie uruchamiaj starego instalatora; prześlij komunikat. Nie uruchamiaj Magisk ani nie zmieniaj kernela.
+Instalator potwierdza w Termux zgodność urządzenia i fingerprintu z PC, pyta o
+potwierdzenie portfela, poola i pakietów, instaluje brakujące zależności (bez pełnej
+aktualizacji Termuksa). Odczytuje czujniki i zapisuje profil. Jeżeli natywny BAT jest
+niedostępny, potrzebny jest Termux:API z tego samego źródła oraz pakiet
+`pkg install termux-api` — otwórz aplikację i ponów. Jeśli profil nie przechodzi,
+prześlij dokładny komunikat; nie uruchamiaj minera ręcznie.
+Następnie pobiera oficjalny instalator Primo przez HTTPS i prosi osobno o zgodę.
+Wyświetlona suma instalatora jest informacyjna, nie jest przypiętym hashem.
+Upstream deklaruje weryfikację sum binarium; wymagany jest Primo >=1.1.1.
+Może zainstalować binarium na PATH; instalator kopiuje je do katalogu prywatnego,
+jeśli upstream nie użył żądanego katalogu. Nie nadpisuje istniejącego Primo.
+Uwaga: domyślny publiczny portfel jest portfelem dotychczasowej farmy Terra.
+Można podać VERUS_WALLET/VERUS_POOL przed uruchomieniem; odczytaj wartości przed TAK.
 
-Po instalacji:
+Instalacja jednej instancji runit: standardowy start-services.sh Termuksa jest
+zastępowany wersją z flock i weryfikacją PID, stary profil zapisany jako
+start-services.sh.terra-original. Nie nadpisujemy niestandardowego profilu ani
+nie zabijamy działającego nadzorcy. Po aktualizacji pakietu termux-services sprawdź,
+czy profil nadal jest wersją Terra. W razie błędu nie kasuj częściowej instalacji
+w ciemno. Wyślij status; kopanie pozostaje rozbrojone.
+
+## 3. Rejestracja i monitor
 ```bash
 ~/verus-android/ctl status
+~/verus-android/ctl probe
 ```
-Oczekujemy v0.6, Autostart ON, reason OBSERVE_ONLY, armed false, good_samples 3, 0 wątków. Jeśli brak odczytów albo zbyt wysoka temperatura/błąd zasilania, nie uzbrajaj. Prześlij status. Termux:Boot otwórz raz; ustaw działanie bez ograniczeń baterii, sprawdź autostart Androida po restarcie jeszcze bez minera.
-
-## 4. Rejestracja i panel
-Instalator SSH wyświetli worker, login i odcisk klucza hosta. Sprawdź IP Wi-Fi (sieć farmy 192.168.0.0/24) na telefonie. Nadal pod USB, na PC:
+Oczekujemy reason OBSERVE_ONLY, armed false, good_samples 3, 0 wątków (lub komunikatu
+ochronnego, jeśli zasilanie/temperatura nie pozwalają na start). Sprawdź niezależnie
+fizyczną baterię (nie stosuj tego profilu bez ogniwa), czujniki, chłodzenie i zasilanie.
+Status GOOD to raport systemu, a nie test kondycji baterii.
+Na PC, po odczytaniu IP, loginu i odcisku hosta SSH z telefonu:
 ```bash
 bash register-v06.sh NR ADB_ID IP LOGIN
+bash panel-v0.2/uruchom.sh
 ```
-Podstaw wartości. Porównaj odcisk hosta pokazany w Termuxie z pytaniem SSH, dopiero potwierdź. Stary farm-access.sh rejestruje worker, nowy helper zapisuje serial dopiero po powodzeniu. Nie nadpisuje istniejącej rejestracji. Nie udostępniaj portów poza LAN, nie pomijaj kontroli klucza. Dotychczasowy farm-access.sh status/report/start/stop/restart i log pozostają podstawowym narzędziem; start uruchamia kontroler, nie uzbraja minera. Stop rozbraja i wyłącza autostart, restart też rozbraja. Wersja v0.6 wymaga świadomego uzbrojenia na telefonie. Dotychczasowy skrypt migracji/provision v0.4 nie obsługuje markera v0.6, nie używaj go do migracji tego urządzenia.
+Przed akceptacją porównaj odcisk hosta. Panel v0.4 (katalog panel-v0.2) obsługuje
+v0.4, stare v0.6 oraz Android13-r2. Nie steruje pracą, używa istniejącego farm-access.sh.
+Przed uruchomieniem nowego panelu zamknij stary.
 
-Panel v0.3 (w dotychczasowym katalogu panel-v0.2; nie nadpisuje zainstalowanego v0.1/v0.2; zamknij stary panel przed uruchomieniem):
-```bash
-cd panel-v0.2
-bash uruchom.sh
-```
-Panel v0.3 akceptuje v0.4 + v0.6 oraz rozróżnia AP od CPU. Nie zmienia minera. Wersja v0.1 pokaże v0.6 jako nieobsługiwaną.
-
-## 5. Pierwszy test (DOPIERO PO POTWIERDZENIU)
-Domyślny limit 2, start 1. Przed testem potwierdź sprawną fizyczną baterię, właściwe chłodzenie i zasilanie, odczyt termiczny niezależnym pomiarem. Odczyt HAL to nie certyfikowane zabezpieczenie. Na telefonie:
+## 4. Pierwszy test POD NADZOREM
+Przed uzbrojeniem wykonaj restart Androida, sprawdź status, SSH, licznik runsvdir
+(`adb -s ADB_ID shell 'ps -A | grep runsvdir'` — oczekujemy jednego nadzorcy Termuksa)
+i sprawdź odczyty niezależnym termometrem w trakcie krótkiego kontrolowanego testu.
+Nie pozostawiaj testowego telefonu bez nadzoru. Jeżeli odczyty nie reagują na zmianę
+obciążenia, występują błędy lub przegrzewanie, przerwij.
 ```bash
 ~/verus-android/ctl arm
 ```
-Wymaga świeżego statusu, 3 chłodnych próbek, wyraźnego TAK. Obserwuj na żywo; przy problemie natychmiast:
+Wyłącznie po świadomym TAK i 3 poprawnych chłodnych próbkach. Po restarcie procesu/
+telefonu i po utracie kluczowych odczytów lub zasilania trzeba ponownie uzbroić.
+Ochrona CPU: redukcja przy 72°C, STOP przy 75°C lub statusie >=2; BAT redukcja przy
+40°C, STOP przy 42°C; wymagane raportowane zewnętrzne zasilanie, poprawna bateria,
+min. 30%, BAT >=10°C. Interwał nominalnie 5 s; odczyty maks. 4 s każdy. Program nie
+zastępuje sprzętowego zabezpieczenia. Bateria uszkodzona lub spuchnięta => nie uruchamiaj.
+Natychmiastowe polecenia zatrzymania:
 ```bash
 ~/verus-android/ctl disarm
 ~/verus-android/ctl stop
 ```
-Uzbrojenie jest ograniczone do pojedynczej instancji kontrolera; restart procesu lub Androida wraca do obserwacji. Disarm/stop usuwa marker. Nie pozostawiaj testowego telefonu bez nadzoru. Zmiana limitu wyłącznie po świadomym zatrzymaniu, np. ctl stop, ctl limit 1, ctl start (pozostaje rozbrojony). Nie zaczynaj od 8 wątków.
-
-Progi eksperymentalne: CPU >=72°C redukcja wątków lub stop przy 1, >=75°C STOP; status termiczny >=2 STOP; wznowienie poniżej 68°C; BAT >=40°C redukcja, >=42°C STOP; wymagane obecne sprawne ogniwo, raportowane zewnętrzne zasilanie, co najmniej 30%, BAT >=10°C. Błędy czujników zatrzymują pracę; obydwa odczyty lokalne, max 4 s na każde zapytanie, interwał nominalnie 5 s; opóźnienie zatrzymania zależy od czasu odczytu i procesu (do kolejnych kilku sekund). Nie jest to sprzętowy bezpiecznik. Zabezpieczenie PDEATHSIG jak v0.4. Zachowano stopniowy ramp-up 120s i mechanizm czasowego cap po powtarzalnych timeoutach. Testy lokalne nie gwarantują prawidłowych wskazań czujników, rzeczywistej wydajności, stabilności autostartu, zasilania bez baterii ani startu telefonu po powrocie zasilania.
-
-## 6. Audyt i integracja (29.12.2026)
-Panel v0.3: wspólny monitoring v0.4 i v0.6, wersja per telefon, tryb obserwacji, zasilanie, procent baterii, CPU0/CPU1, progi uwagi właściwe dla każdej wersji. PC używa starego farm-access.sh i istniejącego rejestru. W trybie demo worker 11 jest fikcyjnym v0.6. 
-Zmiana testowego kontrolera: zgoda na kopanie jest ważna tylko dla aktualnej instancji procesu. Stare (puste) markery nie uzbrajają nowego kontrolera. Ta zmiana jest tylko dla nowego telefonu i nie jest pakietem aktualizacji istniejących telefonów.
-NIE instalować na działających workerach v0.4 ani telefonach bez ogniwa. Brak migracji v0.4 => v0.6, brak zweryfikowanego mapowania HAL na seryjnym Androidzie 11. Istniejące dwa skrypty boot zawierają wywołania start-services.sh; możliwość wyścigu runsvdir nadal wymaga testu po restarcie na docelowym urządzeniu. Nie przenosimy poprawki profilu z workera 1 w ciemno. Po restarcie sprawdzić jeden runsvdir, 0 wątków, armed false, SSH oraz świeże odczyty. 
-Nie testowano realnego sprzętu w tym audycie. SHA256SUMS identyfikuje zawartość tej gałęzi, nie zastępuje niezależnego pomiaru temperatury ani weryfikacji instalatora Primo (upstream jest pobierany przy instalacji). Przy niestabilnych odczytach, uszkodzonym ogniwie lub przegrzewaniu nie uruchamiać minera.
+Migracji istniejącego v0.4/v0.6, profili bez baterii oraz automatycznego startu
+kopania po restarcie nie wdrażamy bez odrębnej weryfikacji. Nie usuwaj istniejących
+danych, aby wymusić instalację.
