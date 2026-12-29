@@ -85,7 +85,11 @@ stop() {
     # This is an app-wide Termux wake lock. Release only if no
     # foreground copy of our miner is still running.
     if ! lock_busy && { [[ ! -d "$SVDIR/verus-farm-ssh" ]] || [[ -e "$SVDIR/verus-farm-ssh/down" ]]; }; then termux-wake-unlock || true; fi
-    echo 'Miner zatrzymany; autostart wylaczony.'
+    if lock_busy; then
+      echo 'Usluga down, ale blokada kontrolera nadal zajeta. Sprawdz procesy.' >&2
+      return 1
+    fi
+    echo 'Miner zatrzymany; autostart wylaczony.' 
   else
     echo 'Nie potwierdzono zatrzymania procesu; autostart wylaczony.' >&2
     return 1
@@ -93,7 +97,7 @@ stop() {
 }
 # Safety: arm manually in a trusted local Termux session, never through farm-access.
 arm() {
-  [[ ! -e $base/armed ]] || { echo "Juz uzbrojony."; return 1; }
+  [[ -t 0 ]] || { echo "Uzbrojenie wymaga interaktywnego terminala." >&2; return 1; }
   running_controller || { echo "Najpierw ctl start."; return 1; }
   "$PYTHON" - "$base/status.json" <<'PYARM'
 import json,sys,time
@@ -103,24 +107,34 @@ if p.get("reason")!="OBSERVE_ONLY" or p.get("good_samples",0)<3 or not 0<=time.t
 print("CPU",p["temperature_cpu_c"],"BAT",p["temperature_bat_c"])
 PYARM
   echo "Tylko sprawna bateria, stabilne zasilanie i niezaleznie zweryfikowany czujnik. Pracuj pod nadzorem."
-  echo "Uzbrojenie pozostaje po restarcie Androida; ctl disarm/stop usuwa je."
+  echo "Zgoda dotyczy tylko obecnej instancji kontrolera. Restart rozbraja miner."
   read -rp "Uzbroic (TAK)? " answer
   [[ $answer == TAK ]] || return 1
   running_controller || { echo "Kontroler nie jest aktualny."; return 1; }
-  "$PYTHON" - "$base/status.json" <<'PYARM'
-import json,sys,time
+  local token tmp
+  token=$("$PYTHON" - "$base/status.json" <<'PYARM'
+import json,re,sys,time
 p=json.load(open(sys.argv[1]))
 if p.get("reason")!="OBSERVE_ONLY" or p.get("good_samples",0)<3 or not 0<=time.time()-p.get("updated_at",0)<=12:
     raise SystemExit("Nieaktualne/niepoprawne probki; nie uzbrajam.")
+token=p.get("session_id")
+if not isinstance(token,str) or not re.fullmatch(r"[a-f0-9]{32}",token):
+    raise SystemExit("Brak identyfikatora sesji; zrestartuj kontroler.")
+print(token)
 PYARM
-  touch "$base/armed"
+  ) || return 1
+  tmp=$(mktemp "$base/.armed.XXXXXXXX") || return 1
+  printf '%s\n' "$token" > "$tmp"
+  mv -f "$tmp" "$base/armed"
+  echo "Zgoda zapisana dla jednej sesji kontrolera."
+
 }
 disarm() {
   rm -f "$base/armed"
   # An explicit disarm must be followed by verified zero threads.
   for ((i=0;i<25;i++)); do
     if [[ -e $service/down ]] && ! lock_busy; then echo "Rozbrojono; usluga zatrzymana."; return 0; fi
-    if "$PYTHON" - "$base/status.json" <<'PYDISARM'
+    if running_controller && "$PYTHON" - "$base/status.json" <<'PYDISARM'
 import json,sys,time
 try: p=json.load(open(sys.argv[1]))
 except (OSError,ValueError): sys.exit(1)
