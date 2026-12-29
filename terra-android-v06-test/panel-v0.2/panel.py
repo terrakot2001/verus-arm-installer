@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Terra Farm Panel v0.1 — local, read-only viewer for Terra Android v0.4."""
+"""Terra Farm Panel v0.3 — read-only viewer for Terra Android v0.4 and v0.6."""
 import argparse
 import concurrent.futures
 import copy
@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-VERSION = "0.2"
+VERSION = "0.3"
 ROOT = Path(__file__).resolve().parent
 STALE_SECONDS = 90
 FUTURE_SECONDS = 60
@@ -168,6 +168,13 @@ def parse_status(worker, code, output, now=None):
             abs(clean["temperature_cpu_c"] - max(clean["temperature_cpu0_c"],clean["temperature_cpu1_c"])) > 0.1):
             return finish("unknown", "Niespojny raport CPU0/CPU1.")
         clean["armed"] = raw.get("armed") if type(raw.get("armed")) is bool else None
+        for field in ("powered", "battery_good"):
+            clean[field] = raw.get(field) if type(raw.get(field)) is bool else None
+        for field, lo, hi in (("battery_level", 0, 100), ("good_samples", 0, 3)):
+            v = raw.get(field)
+            clean[field] = v if type(v) is int and lo <= v <= hi else None
+        # CPU HAL is not AP/REALBAT. Never surface synthetic placeholders.
+        clean["temperature_ap_c"] = clean["temperature_realbat_c"] = None
     else:
         clean["temperature_control_c"] = clean["temperature_ap_c"]
         clean["temperature_label"] = "AP"
@@ -181,12 +188,20 @@ def parse_status(worker, code, output, now=None):
     active, cap, configured = (clean[k] for k in ("active_threads", "effective_max_threads", "max_threads"))
     if not all(type(v) is int for v in (active, cap, configured)) or not 0 <= active <= configured <= 8 or not 1 <= cap <= configured:
         return finish("unknown", "Nieprawidłowe dane liczby wątków.")
-    if head[1] == "0.6" and active > 0 and (clean.get("armed") is not True or clean.get("temperature_control_c") is None or clean.get("temperature_bat_c") is None):
-        return finish("unknown", "Brak potwierdzonego uzbrojenia lub czujnikow v0.6.")
+    if head[1] == "0.6" and active > 0:
+        cpu, bat = clean["temperature_control_c"], clean["temperature_bat_c"]
+        thermal = clean["thermal_status"]
+        if (clean["armed"] is not True or clean["powered"] is not True
+                or clean["battery_good"] is not True or clean["battery_level"] is None
+                or clean["battery_level"] < 30 or cpu is None or not 5 <= cpu < 75
+                or bat is None or not 10 <= bat < 42 or thermal not in (0, 1)
+                or active > cap or clean["sensor_error"] or clean["reason"] in
+                ("OBSERVE_ONLY", "POWER_NOT_READY", "BAT_LIMIT", "THERMAL_STOP", "SENSOR_TIMEOUT", "SENSOR_LOST")):
+            return finish("unknown", "Niespojny stan pracy v0.6: zasilanie, czujniki, uzbrojenie lub limit.")
     record["fresh"] = True
     why = clean["reason"]
     if active == 0:
-        if why == "OBSERVE_ONLY":
+        if why == "OBSERVE_ONLY" and head[1] == "0.6" and clean["armed"] is False:
             return finish("waiting", "Tryb obserwacji v0.6, miner rozbrojony.")
         if why in ("POWER_NOT_READY","BAT_LIMIT"):
             return finish("waiting", "Ochrona baterii/zasilania.")
@@ -198,8 +213,8 @@ def parse_status(worker, code, output, now=None):
     if not clean["miner_pid"]:
         record["fresh"] = False
         return finish("unknown", "Raport deklaruje wątki, lecz brak PID minera.")
-    if (clean["temperature_control_c"] is not None and clean["temperature_control_c"] >= AP_ATTENTION or
-        clean["temperature_bat_c"] is not None and clean["temperature_bat_c"] >= BAT_ATTENTION or
+    if (clean["temperature_control_c"] is not None and clean["temperature_control_c"] >= (72 if head[1] == "0.6" else AP_ATTENTION) or
+        clean["temperature_bat_c"] is not None and clean["temperature_bat_c"] >= (40 if head[1] == "0.6" else BAT_ATTENTION) or
         clean["thermal_status"] is not None and clean["thermal_status"] >= 1 or
         why in ("REDUCE", "HOLD_HOT")):
         return finish("warm", "Podwyższona temperatura / ograniczanie obciążenia.")
@@ -244,6 +259,16 @@ def parse_report(code, output, now=None):
 def demo_status(worker, now):
     if worker == 7:
         return parse_status(worker, 255, "ssh: connect to host: Connection refused", now)
+    if worker == 11:
+        s = dict(release="0.6", worker="11", controller_pid=20011,
+                 updated_at=now-2, temperature_ap_c=None, temperature_cpu_c=39.8,
+                 temperature_cpu0_c=39.0, temperature_cpu1_c=39.8,
+                 temperature_source="HAL_CPU0_CPU1", temperature_bat_c=28.0,
+                 temperature_realbat_c=None, thermal_status=0, desired_threads=0, active_threads=0,
+                 max_threads=2, effective_max_threads=2, armed=False, powered=True,
+                 battery_good=True, battery_level=100, good_samples=3, miner_pid=None,
+                 reason="OBSERVE_ONLY", cap_reason="CONFIGURED", sensor_errors=0, sensor_timeouts=0, miner_starts=0)
+        return parse_status(11, 0, "Terra Android v0.6 | Worker: 11 | Maks. watki: 2 | Pool: demo\nAutostart: ON\nrun: /data/data/com.termux/files/usr/var/service/verus-android: (pid 20011) 120s; run: log: (pid 17199) 120s\n"+json.dumps(s), now)
     active = {2:7,3:7,4:7,5:5,6:6,11:4}.get(worker,8)
     ap = {1:69.1,2:67.2,3:68.1,4:70.3,5:73.7,6:72.4,8:68.0,9:69.4,10:65.9,11:58.3}.get(worker,65)
     bat = {2:39.6,3:38.8,5:43.1,6:41.5,10:26.0,11:32.0}.get(worker,34.4)
@@ -319,10 +344,15 @@ class Monitor:
                 if self.registry.get(i) != target:
                     continue
                 row = self.rows[i]
+                current = result.get("state") or {}
+                last_source = next((h["source"] for h in reversed(row["history"]) if h.get("source")), None)
+                if last_source and current.get("temperature_label") and last_source != current["temperature_label"]:
+                    row["history"] = []
+                    row["report"] = None
                 row.update(result)
                 state = row["state"] if row["fresh"] else None
                 row["history"] = (row["history"] + [
-                    {"at":row["checked_at"], "ap":state["temperature_control_c"] if state else None}
+                    {"at":row["checked_at"], "ap":state["temperature_control_c"] if state else None, "source":state["temperature_label"] if state else None}
                 ])[-60:]
                 self.progress += 1
         with self.lock:
@@ -363,6 +393,8 @@ class Monitor:
                 time.sleep(.2)
                 if i == 7:
                     result = parse_report(255,"Przykład: brak połączenia.")
+                elif i == 11:
+                    result = parse_report(0,"Terra Android v0.6 | zachowane logi: 0.10 h\nUdzialy zaakceptowane: 0; odrzucone (zdarzenia): 0; dev-fee: 0\nCPU: srednia z zapisow 39.8 C; min/max 38.5/42.0 C\nBAT: srednia z zapisow 28.0 C; min/max 27.5/29.0 C")
                 else:
                     result = parse_report(0,f"Terra Android v0.4 | zachowane logi: 45.25 h\nUdzialy zaakceptowane: {6200+i*17}; odrzucone (zdarzenia): 9; dev-fee: 2\nStarty minera: 15; timeouty czujnika: 1\nHashrate (srednia z 5432 odczytow): {2.35+i*.035:.3f} MH/s; max: 2.940 MH/s\nAP: srednia z zapisow 69.5 C; min/max 45.8/72.5 C\n  7 watkow: 200.0 min (7.4%)\n  8 watkow: 2500.0 min (92.6%)")
             else:
