@@ -117,7 +117,7 @@ cat > "$work/boot" <<'BOOT'
 termux-wake-lock || exit 1
 . "$PREFIX/etc/profile.d/start-services.sh"
 BOOT
-touch "$work/app/.managed-v06" "$work/app/.managed-android13-r4"
+touch "$work/app/.managed-v06" "$work/app/.managed-android13-r5"
 chmod 700 "$work/service/run" "$work/boot"
 bash -n "$work/app/ctl"; bash -n "$work/app/mine"; sh -n "$work/service/run"; sh -n "$work/boot"
 python3 -m py_compile "$work/app/controller.py" "$work/app/report.py"
@@ -142,7 +142,7 @@ mv -Tn "$work/boot" "$boot"; [[ ! -e $work/boot ]] || fail 'Konflikt boot.'
 bash "$src/farm-access.sh" phone "$worker" "$pub" || fail 'Kontroler jest rozbrojony, ale instalacja SSH nie powiodla sie.'
 [[ ! -e "$HOME/farm-access.sh" ]] && install -m 700 "$src/farm-access.sh" "$HOME/farm-access.sh" || true
 echo '=== STATUS: BEZ KOPANIA ==='
-echo 'Zachowano profil czujnikow i kopie start-services.sh. Po restarcie wymagana jest nowa zgoda arm.'
+echo 'Zachowano profil czujnikow i kopie start-services.sh. Po testach pod nadzorem: ~/verus-android/ctl auto-on (jednorazowa zgoda).'
 
 "$base/ctl" status
 echo 'Porownaj odcisk klucza hosta z komunikatu SSH. Na PC w tym samym katalogu repo wykonaj:'

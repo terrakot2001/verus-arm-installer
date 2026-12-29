@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Terra Farm Panel v0.4 — read-only viewer for Terra Android v0.4 and v0.6."""
+"""Terra Farm Panel v0.5 — read-only viewer for Terra Android v0.4 and v0.6."""
 import argparse
 import concurrent.futures
 import copy
@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-VERSION = "0.4"
+VERSION = "0.5"
 ROOT = Path(__file__).resolve().parent
 STALE_SECONDS = 90
 FUTURE_SECONDS = 60
@@ -182,6 +182,12 @@ def parse_status(worker, code, output, now=None):
         clean["battery_source"]=raw.get("battery_source") if raw.get("battery_source") in ("DUMPSYS_BATTERY","TERMUX_API") else None
         clean["installer_revision"]=safe_text(raw.get("installer_revision"),40) if raw.get("installer_revision") else None
         clean["armed"] = raw.get("armed") if type(raw.get("armed")) is bool else None
+        clean["auto_mining"]=raw.get("auto_mining") if type(raw.get("auto_mining")) is bool else None
+        for field in ("frequency_limit_khz","frequency_max_khz"):
+            v=raw.get(field)
+            clean[field]=v if type(v) is int and 0<v<=10000000 else None
+        for field in ("safety_lockout","frequency_error"):
+            clean[field]=safe_text(raw[field],200) if isinstance(raw.get(field),str) else None
         for field in ("powered", "battery_good"):
             clean[field] = raw.get(field) if type(raw.get(field)) is bool else None
         for field, lo, hi in (("battery_level", 0, 100), ("good_samples", 0, 3)):
@@ -209,14 +215,21 @@ def parse_status(worker, code, output, now=None):
                 or clean["battery_good"] is not True or clean["battery_level"] is None
                 or clean["battery_level"] < 30 or cpu is None or not 5 <= cpu < 75
                 or bat is None or not 10 <= bat < 42 or thermal not in (0, 1)
-                or active > cap or clean["sensor_error"] or clean["reason"] in
-                ("OBSERVE_ONLY", "POWER_NOT_READY", "BAT_LIMIT", "THERMAL_STOP", "SENSOR_TIMEOUT", "SENSOR_LOST")):
+                or active > cap or clean["sensor_error"] or clean["safety_lockout"] or clean["frequency_error"]
+                or (clean["frequency_limit_khz"] is not None and (clean["frequency_max_khz"] is None or clean["frequency_max_khz"]>clean["frequency_limit_khz"])) or clean["reason"] in
+                ("OBSERVE_ONLY", "POWER_NOT_READY", "BAT_LIMIT", "THERMAL_STOP", "SENSOR_TIMEOUT", "SENSOR_LOST", "SAFETY_LOCKOUT", "FREQ_LIMIT_UNVERIFIED", "AUTO_CONFIG_INVALID", "AUTO_WAIT_STABLE")):
             return finish("unknown", "Niespojny stan pracy v0.6: zasilanie, czujniki, uzbrojenie lub limit.")
     record["fresh"] = True
     why = clean["reason"]
     if active == 0:
         if why == "OBSERVE_ONLY" and head[1] == "0.6" and clean["armed"] is False:
             return finish("waiting", "Tryb obserwacji v0.6, miner rozbrojony.")
+        if why == "SAFETY_LOCKOUT":
+            return finish("waiting", "Blokada bezpieczeństwa; sprawdź chłodzenie i czujniki.")
+        if why == "FREQ_LIMIT_UNVERIFIED":
+            return finish("waiting", "Brak potwierdzenia limitu CPU.")
+        if why == "AUTO_WAIT_STABLE":
+            return finish("waiting", "Autostart: oczekiwanie na stabilne odczyty.")
         if why in ("POWER_NOT_READY","BAT_LIMIT"):
             return finish("waiting", "Ochrona baterii/zasilania.")
         if why in ("THERMAL_STOP", "COOLING", "MINIMUM_TOO_HOT", "HOLD_HOT"):

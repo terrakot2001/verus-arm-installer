@@ -63,7 +63,7 @@ start() {
     if running_controller; then
       sleep 3
       if running_controller; then
-        printf 'Kontroler workera %s dziala. Autostart kontrolera wlaczony; miner wymaga uzbrojenia i poprawnych czujnikow.\n' "$WORKER"
+        printf 'Kontroler workera %s dziala. Autostart kontrolera wlaczony; miner wymaga zgody, poprawnych czujnikow i potwierdzenia limitu CPU.\n' "$WORKER"
         cat "$base/status.json"
         sv status "$service"
         return 0
@@ -79,8 +79,8 @@ start() {
   return 1
 }
 stop() {
-  rm -f "$base/armed"
   touch "$service/down"
+  rm -f "$base/armed"
   if sv -w 15 down "$service"; then
     # This is an app-wide Termux wake lock. Release only if no
     # foreground copy of our miner is still running.
@@ -97,6 +97,7 @@ stop() {
 }
 # Safety: arm manually in a trusted local Termux session, never through farm-access.
 arm() {
+  [[ ! -e $base/auto-enabled.json && ! -e $base/safety-trip.json ]] || { echo "Autostart lub blokada bezpieczenstwa: sprawdz ctl status."; return 1; }
   [[ -t 0 ]] || { echo "Uzbrojenie wymaga interaktywnego terminala." >&2; return 1; }
   running_controller || { echo "Najpierw ctl start."; return 1; }
   "$PYTHON" - "$base/status.json" <<'PYARM'
@@ -130,7 +131,7 @@ PYARM
 
 }
 disarm() {
-  rm -f "$base/armed"
+  rm -f "$base/armed" "$base/auto-enabled.json"
   # An explicit disarm must be followed by verified zero threads.
   for ((i=0;i<25;i++)); do
     if [[ -e $service/down ]] && ! lock_busy; then echo "Rozbrojono; usluga zatrzymana."; return 0; fi
@@ -149,14 +150,68 @@ PYDISARM
 set_limit() {
   [[ $# == 1 && $1 =~ ^[1-8]$ ]] || { echo "Profil Android 13: ctl limit 1..8"; return 2; }
   [[ ! -e $base/armed && -e $service/down ]] && ! lock_busy || { echo "Najpierw ctl stop."; return 1; }
+  rm -f "$base/auto-enabled.json"
   sed -E "s/^THREADS=.*/THREADS=$1/;s/^INITIAL=.*/INITIAL=1/" "$base/config" > "$base/config.new"
   chmod 600 "$base/config.new"; mv "$base/config.new" "$base/config"
   echo "Limit ustawiono. Ponow ctl start; nadal rozbrojony."
 }
+auto_on() {
+  [[ -t 0 ]] || { echo "Zgoda wymaga lokalnego terminala."; return 1; }
+  [[ ! -e $base/safety-trip.json ]] || { echo "Aktywna blokada bezpieczenstwa."; return 1; }
+  running_controller || { echo "Najpierw ctl start."; return 1; }
+  "$PYTHON" - "$base/status.json" <<'PYCHECK'
+import json,sys,time
+s=json.load(open(sys.argv[1]))
+if not (0<=time.time()-s.get("updated_at",0)<=12 and s.get("active_threads")==0 and s.get("good_samples",0)>=3):
+    raise SystemExit("Brak potwierdzenia stabilnych odczytow i 0 watkow.")
+PYCHECK
+  echo "Autostart takze po restarcie i wznowienie po schlodzeniu. Wymaga sprawnego chlodzenia i nadzorowanego testu."
+  read -rp "Wlaczyc automatyczne kopanie (TAK)? " answer
+  [[ $answer == TAK ]] || return 1
+  running_controller || return 1
+  rm -f "$base/armed"
+  "$PYTHON" "$base/controller.py" --enable-auto "$base/sensor-profile.json" "$WORKER" "$THREADS"
+}
+frequency_set() {
+  [[ $# -ge 1 && $# -le 2 && $1 =~ ^(1768000|1872000)$ && ( $# == 1 || ${2:-} == root ) ]] || { echo "ctl frequency-set 1872000 [root]"; return 2; }
+  [[ -e $service/down ]] && ! lock_busy || { echo "Najpierw ctl stop."; return 1; }
+  [[ -t 0 ]] || return 1
+  local root=false tmp
+  [[ ${2:-} != root ]] || root=true
+  printf 'Limit CPU6/7: %s kHz; zgoda na istniejace su: %s.
+' "$1" "$root"
+  read -rp "Zapisac limit (TAK)? " answer
+  [[ $answer == TAK ]] || return 1
+  rm -f "$base/auto-enabled.json" "$base/armed"
+  tmp=$(mktemp "$base/.frequency.XXXXXXXX")
+  printf '{"khz":%s,"allow_existing_root":%s}
+' "$1" "$root" > "$tmp"
+  mv -f "$tmp" "$base/frequency-limit.json"
+  echo "Zapisano wymagany limit. ctl start, nastepnie ctl auto-on. Brak potwierdzenia blokuje miner."
+}
+clear_trip() {
+  [[ -t 0 && -e $base/safety-trip.json ]] || return 1
+  running_controller || { echo "Wlacz kontroler: ctl start."; return 1; }
+  "$PYTHON" - "$base/status.json" <<'PYCHECK'
+import json,sys,time
+s=json.load(open(sys.argv[1]))
+if not (0<=time.time()-s.get("updated_at",0)<=12 and s.get("active_threads")==0 and s.get("good_samples",0)>=3 and s.get("temperature_cpu_c",100)<68 and s.get("temperature_bat_c",100)<38):
+    raise SystemExit("Brak chlodnych, poprawnych odczytow.")
+PYCHECK
+  cat "$base/safety-trip.json"
+  echo "Sprawdz fizycznie chlodzenie, baterie i czujniki przed skasowaniem blokady."
+  read -rp "Usunieto przyczyne (TAK)? " answer
+  [[ $answer == TAK ]] || return 1
+  rm -f "$base/armed" "$base/auto-enabled.json" "$base/heat-events.json" "$base/safety-trip.json"
+  echo "Blokada skasowana. Ponowna zgoda: ctl auto-on."
+}
 case "${1:-status}" in
   start) start ;;
   arm) arm ;;
-  disarm) disarm ;;
+  disarm|auto-off) disarm ;;
+  auto-on) auto_on ;;
+  frequency-set) shift; frequency_set "$@" ;;
+  clear-trip) clear_trip ;;
   limit) shift; set_limit "$@" ;;
   stop) stop ;;
   restart) stop; start ;;
@@ -169,5 +224,5 @@ case "${1:-status}" in
     ;;
   log) exec tail -n 30 -F "$log" ;;
   report) exec "$PYTHON" "$base/report.py" "$LOGDIR/sv/verus-android" ;;
-  *) echo 'Uzycie: ctl start|stop|restart|status|log|report|probe|arm|disarm|limit' >&2; exit 2 ;;
+  *) echo 'Uzycie: ctl start|stop|restart|status|log|report|probe|arm|disarm|limit|auto-on|auto-off|frequency-set|clear-trip' >&2; exit 2 ;;
 esac

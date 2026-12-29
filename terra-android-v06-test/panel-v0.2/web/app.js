@@ -134,7 +134,8 @@ function renderDetail(){
         ["Stan baterii (HAL)",yesNo(s.battery_good)],["Naładowanie",s.battery_level==null?"—":s.battery_level+"%"],
         ["Źródło BAT",str(s.battery_source)],["Profil",str(s.installer_revision)],
         ...Object.entries(s.cpu_sensors??{CPU0:s.temperature_cpu0_c,CPU1:s.temperature_cpu1_c}).map(([k,v])=>[k,temp(v)]),
-        ["Poprawne próbki",str(s.good_samples)]]));
+        ["Poprawne próbki",str(s.good_samples)],
+        ...(s.auto_mining==null?[]:[["Autostart kopania",yesNo(s.auto_mining)],["Limit CPU",s.frequency_limit_khz==null?"—":s.frequency_limit_khz/1000+" MHz"],["Odczyt maksimum",s.frequency_max_khz==null?"—":s.frequency_max_khz/1000+" MHz"],["Blokada",str(s.safety_lockout)],["Błąd limitu",str(s.frequency_error)]])]));
     }
     if(r.state){const details=el("div","reason");details.append(el("b","","Powód: "),document.createTextNode(str(r.state.reason)),el("br"),el("b","","Limit: "),document.createTextNode(str(r.state.cap_reason)));if(r.state.sensor_error){details.append(el("br"),document.createTextNode(str(r.state.sensor_error)))}body.append(details)}
     const hist=trend(r.history);if(hist)body.append(hist);

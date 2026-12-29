@@ -1,9 +1,9 @@
-# Terra Android v0.6 – Android 13 Full r4 (TEST POD NADZOREM)
+# Terra Android v0.6 – Android 13 r5 (TEST POD NADZOREM)
 
 Instalator dla **Samsung Galaxy A20e / SM-A202F, Android 13 (SDK 33), Termux ARM64**.
-Nie wgrywa firmware, nie używa roota ani Magiska, nie zmienia SELinux, zabezpieczeń
+Nie wgrywa firmware, domyślnie nie używa roota ani Magiska, nie zmienia SELinux, zabezpieczeń
 termicznych, emulacji baterii ani ustawień ADB Wi-Fi. Nowy instalator nie migruje działających
-workerów v0.4/v0.6. Osobny aktualizator r4 obsługuje zgodne r2/r3. Wszystkie nowe instalacje zaczynają **od 0 wątków**.
+workerów v0.4/v0.6. Osobny aktualizator r4 obsługuje zgodne r2/r3. Wszystkie nowe instalacje zaczynają **od 0 wątków**. W r5 po jednorazowej zgodzie autostart trwa także po restarcie.
 Domyślny limit 8 wątków, start 1 po ręcznej zgodzie, przyrost o jeden wątek
 co najmniej co 120 s. Pierwsze obciążenie tylko pod nadzorem. Te progi nie są certyfikacją bezpieczeństwa.
 
@@ -22,7 +22,7 @@ co najmniej co 120 s. Pierwsze obciążenie tylko pod nadzorem. Te progi nie są
   dowodzi, że bateria jest fizycznie obecna ani że firmware nie emuluje odczytów.
 - Trzy poprawne próbki, z których powstaje profil (fingerprint, źródło BAT i komplet CPU).
   Zmiana fingerprintu przy restarcie, zmiana zestawu CPU, błąd lub timeout => brak zgody
-  na kopanie. Nie zmieniamy źródła podczas pracy. Utrata zasilania/danych rozbraja.
+  na kopanie. Nie zmieniamy źródła podczas pracy. Utrata zasilania zatrzymuje miner; r5 w trybie auto wznawia po powrocie i stabilizacji. Utrata danych pod obciążeniem blokuje.
 - Warianty bez czytelnej lokalnej telemetrii nie są obsługiwane. Skrypt nie próbuje
   uzyskać roota, zgadywać jednostek ani korzystać z odczytów ADB jako zamiennika.
   Testy są symulacjami różnych formatów, nie potwierdzeniem działania na każdym ROM-ie.
@@ -46,7 +46,7 @@ używa tej samej rezerwacji; inne telefony nie mogą jej przejąć.
 Rezerwacja nie tworzy jeszcze wpisu SSH. Nie usuwaj rezerwacji na ślepo.
 Instalator nie dotyka starych stagingów w Download.
 
-## 2. Telefon — prywatna pamięć Termuksa (r3/r4)
+## 2. Telefon — prywatna pamięć Termuksa (r5)
 Preferowane USB. Po potwierdzeniu prepare uruchamia tymczasowy serwer tylko na
 loopback PC i `adb reverse --no-rebind` tylko dla wybranego telefonu. Generuje
 jednorazowy adres i polecenie Termuksa z SHA256 archiwum. PC czeka do 15 minut.
@@ -90,7 +90,7 @@ Oczekujemy reason OBSERVE_ONLY, armed false, good_samples 3, 0 wątków (lub kom
 ochronnego, jeśli zasilanie/temperatura nie pozwalają na start). Sprawdź niezależnie
 fizyczną baterię (nie stosuj tego profilu bez ogniwa), czujniki, chłodzenie i zasilanie.
 Status GOOD to raport systemu, a nie test kondycji baterii.
-Po udanej instalacji r3/r4 Termux wypisze konkretną komendę rejestracji PC:
+Po udanej instalacji r5 Termux wypisze konkretną komendę rejestracji PC:
 ```bash
 bash register-v06.sh NR ADB_ID LOGIN
 ```
@@ -104,7 +104,7 @@ Panel:
 ```bash
 bash panel-v0.2/uruchom.sh
 ```
-Panel v0.4 (katalog panel-v0.2) obsługuje v0.4, stare v0.6 oraz Android13-r2/r3/r4.
+Panel v0.5 (katalog panel-v0.2) obsługuje v0.4, stare v0.6 oraz Android13-r2/r3/r4/r5.
 Nie steruje pracą, używa istniejącego farm-access.sh. Przed uruchomieniem nowego
 panelu zamknij stary.
 
@@ -117,8 +117,7 @@ obciążenia, występują błędy lub przegrzewanie, przerwij.
 ```bash
 ~/verus-android/ctl arm
 ```
-Wyłącznie po świadomym TAK i 3 poprawnych chłodnych próbkach. Po restarcie procesu/
-telefonu i po utracie kluczowych odczytów lub zasilania trzeba ponownie uzbroić.
+Wyłącznie po świadomym TAK i 3 poprawnych chłodnych próbkach. Tryb arm jest jednorazowy; po restarcie traci zgodę. Po zweryfikowaniu telefonu wybierz ctl auto-on (opis poniżej).
 Ochrona CPU: redukcja przy 72°C, STOP przy 75°C lub statusie >=2; BAT redukcja przy
 40°C, STOP przy 42°C; wymagane raportowane zewnętrzne zasilanie, poprawna bateria,
 min. 30%, BAT >=10°C. Interwał nominalnie 5 s; odczyty maks. 4 s każdy. Program nie
@@ -128,8 +127,7 @@ Natychmiastowe polecenia zatrzymania:
 ~/verus-android/ctl disarm
 ~/verus-android/ctl stop
 ```
-Migracji v0.4, profili bez baterii oraz automatycznego startu
-kopania po restarcie nie wdrażamy bez odrębnej weryfikacji. Nie usuwaj istniejących
+Migracji v0.4 i profili bez baterii nie wdrażamy bez odrębnej weryfikacji. Nie usuwaj istniejących
 danych, aby wymusić instalację.
 
 
@@ -146,3 +144,17 @@ minera. Po sukcesie kontroler obserwuje przy 0 aktywnych wątkach.
 Ręcznie uzbrój dopiero po sprawdzeniu czujników i sprawnej baterii. Kontroler
 będzie zwiększać obciążenie tylko przy bezpiecznych odczytach. Nie zostawiaj
 pierwszego testu bez nadzoru. Nie ma gwarancji osiągnięcia 8 wątków.
+
+
+## r5 – docelowa automatyka (tylko na zweryfikowanym telefonie)
+Aktualizacja istniejącego r4: pobierz upgrade-r5-v06.py z przypiętego commitu i sprawdź SHA256 przed uruchomieniem.
+Na workerze 12: `python3 upgrade-r5-v06.py 12 --cap 1872000 --auto`.
+Skrypt sprawdza dokładne sumy plików r4/r5, zachowuje konfigurację, logi, SSH i profil; wykonuje kopię i przy błędzie przywraca r4 w stanie STOP.
+Limit 1872000 kHz dotyczy tylko policy6 (CPU6/7); nie zwiększa niższej wartości.
+Bez prawa zapisu/odczytu kontroler **nie udaje ustawienia limitu**: FREQ_LIMIT_UNVERIFIED, 0 wątków.
+Opcjonalne istniejące, autoryzowane su: `ctl stop`, `ctl frequency-set 1872000 root`, `ctl start`, `ctl auto-on`. Nie instaluje roota.
+Po zapisaniu zgody nie trzeba ponownie uzbrajać po zwykłym restarcie. `ctl stop` wyłącza usługę, `ctl start` przywraca pracę zgodnie z zapisaną zgodą; `ctl auto-off` usuwa zgodę.
+Start po 30 s stabilnych próbek, od 1 wątku; zwiększanie co najmniej co 120 s do 8. CPU od 72°C redukcja, 75°C STOP; BAT 40°C redukcja, 42°C STOP.
+Po twardym STOP co najmniej 120 s przerwy oraz 30 s poniżej 68°C CPU i 38°C BAT; ponowny start od 1.
+Dwa twarde zdarzenia w 30 min albo utrata odczytu/nieprawidłowy stan baterii podczas kopania powodują trwałą blokadę. Po usunięciu przyczyny i sprawdzeniu chłodzenia: `ctl clear-trip`, `ctl auto-on`.
+Limity są konserwatywną polityką testową, nie specyfikacją producenta. Nie pozostawiaj nowego firmware bez nadzoru, dopóki chłodzenie i pomiary nie są zweryfikowane.
