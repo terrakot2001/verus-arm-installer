@@ -1,10 +1,13 @@
-const controlTemp = s => s?.temperature_control_c ?? s?.temperature_ap_c ?? null;
-const controlLabel = s => s?.temperature_label ?? "AP";
 "use strict";
+const controlTemp = s => s?.release==="0.6" ? (s.temperature_control_c ?? null) : (s?.temperature_control_c ?? s?.temperature_ap_c ?? null);
+const controlLabel = s => s?.temperature_label ?? (s?.release==="0.6"?"CPU":"AP");
+const yesNo = v => v===true?"Tak":v===false?"Nie":"—";
+const observation = r => r.fresh&&r.state?.release==="0.6"&&r.state?.armed===false&&r.state?.reason==="OBSERVE_ONLY";
+const labelStatus = r => observation(r)?"Obserwacja":(statuses[r.status]||"Nieznany");
 const $=id=>document.getElementById(id);
 let data=null,selected=1,filter="all",lastSignature="",lastDetailSignature="",timer,networkError=false;
 const statuses={running:"Kopie",limited:"Limit",ramp:"Rozruch / mniej wątków",warm:"Ciepły",waiting:"Przerwa",offline:"Brak SSH",stopped:"Zatrzymany",stale:"Stary odczyt",error:"Błąd",unknown:"Nieznany",pending:"Odczyt…",empty:"Wolne"};
-const attention=r=>r.registered&&["warm","waiting","offline","stopped","stale","error","unknown"].includes(r.status);
+const attention=r=>r.registered&&!observation(r)&&["warm","waiting","offline","stopped","stale","error","unknown"].includes(r.status);
 const working=r=>r.fresh&&r.state&&r.state.active_threads>0&&r.state.miner_pid>0;
 const fmt=(v,n=1)=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("pl-PL",{minimumFractionDigits:n,maximumFractionDigits:n}):"—";
 const temp=v=>typeof v==="number"?fmt(v)+"°C":"—";
@@ -15,7 +18,7 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 function updateText(id,text){$(id).textContent=text}
 function duration(sec){if(typeof sec!=="number")return "—";let d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);return (d?d+" d ":"")+h+" h "+m+" min"}
 function valueWithUnit(id,value,unit){const t=$(id);t.textContent=value;t.append(el("small","",unit))}
-function badge(r){const b=el("span","badge "+r.status);b.append(el("i"),document.createTextNode(statuses[r.status]||"Nieznany"));return b}
+function badge(r){const b=el("span","badge "+r.status);b.append(el("i"),document.createTextNode(labelStatus(r)));return b}
 function renderSummary(){
   const rows=data.rows, reg=rows.filter(r=>r.registered), act=rows.filter(working);
   const known=rows.filter(r=>r.fresh&&r.state), on=reg.filter(r=>r.connected);
@@ -52,12 +55,13 @@ function renderSummary(){
 function makeCard(r){
   const button=el("button","slot "+r.status+(r.worker===selected?" selected":""));
   button.type="button";button.dataset.worker=r.worker;
-  button.setAttribute("aria-label",r.label+", "+statuses[r.status]+(r.fresh?", "+controlLabel(r.state)+" "+temp(controlTemp(r.state)):""));
+  button.setAttribute("aria-label",r.label+", "+labelStatus(r)+(r.fresh?", "+controlLabel(r.state)+" "+temp(controlTemp(r.state)):""));
   button.setAttribute("aria-pressed",r.worker===selected?"true":"false");
   if(filter==="attention"&&!attention(r)||filter==="working"&&!working(r))button.classList.add("dim");
-  const head=el("div","slot-head");head.append(el("strong","",r.label),el("i"));button.append(head,el("div","slot-status",statuses[r.status]||"Nieznany"));
+  const head=el("div","slot-head");head.append(el("strong","",r.label),el("i"));button.append(head,el("div","slot-status",labelStatus(r)));
   if(!r.registered){button.append(el("div","blank-center","—"));return button}
   const s=r.fresh?r.state:null;
+  if(s?.release)button.append(el("div","version-label","v"+s.release));
   const ap=el("div","ap",s?temp(controlTemp(s)):"—");ap.append(el("small",""," "+controlLabel(s)));button.append(ap,el("div","bat","BAT "+(s?temp(s.temperature_bat_c):"—")));
   if(r.report?.status==="ok"&&r.report.hash_avg!=null)button.append(el("div","hash-mini","Śr. "+fmt(r.report.hash_avg,2)+" MH/s"));
   const bottom=el("div","slot-bottom");const thr=el("div","thr",s?str(s.active_threads)+"/"+str(s.max_threads):"—");
@@ -68,7 +72,7 @@ function makeCard(r){
   return button;
 }
 function renderTiers(){
-  const signature=JSON.stringify([selected,filter,data.rows.map(r=>[r.worker,r.status,r.registered,r.fresh,r.state?.active_threads,r.state?.max_threads,r.state?.effective_max_threads,controlTemp(r.state),controlLabel(r.state),r.state?.temperature_bat_c,r.report?.status,r.report?.hash_avg])]);
+  const signature=JSON.stringify([selected,filter,data.rows.map(r=>[r.worker,r.status,r.registered,r.fresh,r.state?.release,r.state?.armed,r.state?.reason,r.state?.active_threads,r.state?.max_threads,r.state?.effective_max_threads,controlTemp(r.state),controlLabel(r.state),r.state?.temperature_bat_c,r.report?.status,r.report?.hash_avg])]);
   if(signature===lastSignature)return;lastSignature=signature;
   const focused=document.activeElement?.dataset.worker;
   const root=$("tiers");root.replaceChildren();
@@ -111,12 +115,12 @@ function renderDetail(){
   if(r.registered){
     if(s){
       const temps=el("div","temps");
-      for(const [name,v,hot] of [["Procesor "+controlLabel(s),controlTemp(s),controlTemp(s)>=73],["BAT (czujnik)",s.temperature_bat_c,s.temperature_bat_c>=42]]){
+      for(const [name,v,hot] of [["Procesor "+controlLabel(s),controlTemp(s),controlTemp(s)>=(s.release==="0.6"?72:73)],["BAT (czujnik)",s.temperature_bat_c,s.temperature_bat_c>=(s.release==="0.6"?40:42)]]){
         let t=el("div","tempbox");t.append(el("p","",name),el("strong",hot?"hot":"",temp(v)));temps.append(t)}
       body.append(temps);
     }
     body.append(info([
-      ["Adres IP",str(r.ip)],["Autostart",str(r.autostart)],
+      ["Adres IP",str(r.ip)],["Wersja Terra",s?str(s.release):"—"],["Autostart",str(r.autostart)],
       ["Aktywne / żądane",s?str(s.active_threads)+" / "+str(s.desired_threads):"—"],
       ["Limit efektywny",s?str(s.effective_max_threads)+" / "+str(s.max_threads):"—"],
       ["REALBAT",s?temp(s.temperature_realbat_c):"—"],["Thermal status",s?str(s.thermal_status):"—"],
@@ -125,6 +129,12 @@ function renderDetail(){
       ["Timeouty czujnika",s?str(s.sensor_timeouts):"—"],["Błędy czujnika",s?str(s.sensor_errors):"—"],
       ["Odczyt z PC",stamp(r.checked_at)],["Stan kontrolera",r.state?stamp(r.state.updated_at):"—"]
     ]));
+    if(s?.release==="0.6"){
+      body.append(info([["Uzbrojony",yesNo(s.armed)],["Zasilanie zewnętrzne",yesNo(s.powered)],
+        ["Stan baterii (HAL)",yesNo(s.battery_good)],["Naładowanie",s.battery_level==null?"—":s.battery_level+"%"],
+        ["CPU0",temp(s.temperature_cpu0_c)],["CPU1",temp(s.temperature_cpu1_c)],
+        ["Poprawne próbki",str(s.good_samples)]]));
+    }
     if(r.state){const details=el("div","reason");details.append(el("b","","Powód: "),document.createTextNode(str(r.state.reason)),el("br"),el("b","","Limit: "),document.createTextNode(str(r.state.cap_reason)));if(r.state.sensor_error){details.append(el("br"),document.createTextNode(str(r.state.sensor_error)))}body.append(details)}
     const hist=trend(r.history);if(hist)body.append(hist);
     if(!s&&r.state)body.append(el("p","muted","Nie pokazuję temperatur ani wątków jako bieżących, ponieważ raport nie został potwierdzony."));
@@ -139,6 +149,9 @@ function renderDetail(){
   report.append(el("div","report-meta","Pobrano "+stamp(rr.checked_at)+" · okres "+fmt(rr.hours,2)+" h"));
   const hash=el("div","hash",rr.hash_avg==null?"—":fmt(rr.hash_avg,3));hash.append(el("small",""," MH/s · średnia z logów"));report.append(hash);
   report.append(info([["Maks. hashrate",rr.hash_max==null?"—":fmt(rr.hash_max,3)+" MH/s"],["Zaakceptowane",str(rr.accepted)],["Odrzucone zdarzenia",str(rr.rejected)],["Dev-fee",str(rr.dev_fee)],["Odczyty hash",str(rr.hash_samples)]]));
+  for(const [key,name] of [["ap","AP"],["cpu","CPU"],["bat","BAT"],["realbat","REALBAT"]]){
+    if(rr[key]) report.append(info([[name+" · średnia",temp(rr[key].avg)],[name+" · min./maks.",temp(rr[key].min)+" / "+temp(rr[key].max)]]));
+  }
   if(rr.thread_times?.length){
     const bars=el("div","hbar");const colors=["#576578","#627a95","#7c92ae","#799bb2","#6ab4c0","#6ec4c4","#80bead","#e6c46c","#65d5a5"];
     for(const t of rr.thread_times){const bar=el("i");bar.style.width=Math.max(0,Math.min(100,t.percent))+"%";bar.style.background=colors[t.threads]||"#7b8fa0";bar.title=t.threads+" wątków: "+fmt(t.percent)+"%";bars.append(bar)}
