@@ -43,7 +43,7 @@ class Sensor(unittest.TestCase):
         for text in (HAL.replace("false","true"),HAL.replace("HAL Ready: true","HAL Ready: false"),
                      HAL.replace("mName=CPU1, mStatus=0}","mName=CPU0, mStatus=0}"),
                      HAL.split("Current temperatures from HAL:")[0],
-                     HAL.replace("mValue=39.0","mValue=NaN"),HAL.replace("mType=0, mName=CPU0", "mType=2, mName=CPU0")):
+                     HAL.replace("mValue=39.0","mValue=NaN"),HAL.replace("mType=0", "mType=2")):
             with self.assertRaises(ValueError):c.parse_thermal(text)
     def test_battery(self):
         self.assertEqual(c.parse_battery(json.dumps(BAT)),(28,True,True,100))
@@ -53,8 +53,8 @@ class Sensor(unittest.TestCase):
         for p in (dict(BAT,present=None),dict(BAT,temperature=None),dict(BAT,percentage=101),dict(BAT,temperature=float("nan"))):
             with self.assertRaises(ValueError):c.parse_battery(json.dumps(p))
     def test_sample(self):
-        with patch.object(c.subprocess,"run",side_effect=[SimpleNamespace(stdout=json.dumps(BAT)),SimpleNamespace(stdout=HAL,stderr="")]):
-            self.assertEqual(c.read_sample(),GOOD)
+        with patch.object(c.subprocess,"run",side_effect=[SimpleNamespace(stdout=json.dumps(BAT),stderr=""),SimpleNamespace(stdout=HAL,stderr="")]):
+            self.assertEqual(c.read_sample(),replace(GOOD,cpu_sensors=(("CPU0",39.0),("CPU1",40.0))))
 class Policy(unittest.TestCase):
     def start_policy(self):
         p=c.Policy(2,1);p.update(GOOD,0,armed=True);p.update(GOOD,5,armed=True);self.assertEqual(p.threads,1);return p
