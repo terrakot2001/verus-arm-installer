@@ -1,4 +1,4 @@
-TERRA FARM PANEL v0.2
+TERRA FARM PANEL v0.3
 ====================
 Lokalny panel monitorowania Terra Android v0.4 oraz v0.6 dla Linuxa (CachyOS).
 Wersja odczytowa; nie zmienia minera, autostartu, ADB, SSH ani ustawień
@@ -28,7 +28,7 @@ Wymagania: Python 3.10+ (biblioteka standardowa), bash, openssh,
 istniejący farm-access.sh oraz działające rejestracje SSH.
 Bez dodatkowych pakietów Pythona, bez sudo.
 
-Uruchamiaj wersje v0.2 z tego katalogu; nie nadpisuj starszego panelu.
+Uruchamiaj wersje v0.3 z tego katalogu; nie nadpisuj starszego panelu.
 
 Tryb demonstracyjny (sztuczne dane, brak połączeń SSH):
    bash uruchom.sh --demo
@@ -57,7 +57,7 @@ Brak SSH NIE oznacza, że telefon na pewno nie kopie. Stary stan
 kontrolera, niespójny PID i niezgodność workera są odrębnie
 rozpoznawane. Licznik aktywnych wątków opiera się wyłącznie na
 potwierdzonych, świeżych raportach kontrolera; nie jest pomiarem poola.
-AP >= 73°C, BAT >= 42°C i thermal status >= 1 są progami WIZUALNEJ
+Dla v0.4 AP >= 73°C, BAT >= 42°C; dla v0.6 CPU >= 72°C, BAT >= 40°C; thermal status >= 1 są progami WIZUALNEJ
 UWAGI (nie dodatkowymi progami wyłączenia ani normą bezpieczeństwa).
 Panel nie ingeruje w obowiązującą ochronę termiczną. BAT/REALBAT
 w telefonie bez ogniwa może nie reprezentować jego temperatury.
@@ -91,5 +91,5 @@ Interfejs przygotowany dla współczesnych przeglądarek. Próba na
 rzeczywistej farmie wymaga pierwszego uruchomienia na Twoim PC.
 Nie testowano z fizycznymi telefonami ani z prawdziwymi kluczami SSH.
 
-Wersja v0.2: CPU0/CPU1 w Android 13 prezentowane jako CPU, nie AP.
-Tryb --demo nadal uzywa sztucznych odczytow v0.4.
+Wersja v0.3: CPU0/CPU1 w Android 13 prezentowane jako CPU, nie AP.
+Tryb --demo zawiera v0.4 i v0.6 (worker 11 w obserwacji).
