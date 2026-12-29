@@ -21,6 +21,17 @@ setImmediate(()=>{
   assert.equal(ids.tiers.children.reduce((sum,t)=>sum+t.children[1].children.filter(x=>x.dataset.worker).length,0),20);
   assert.equal(ids.activeCount.textContent,"11 / 11");
   assert.equal(ids.detailTitle.textContent,"A20E-01");
+  rows[10].state={release:"0.6",armed:false,reason:"OBSERVE_ONLY",active_threads:0,desired_threads:0,max_threads:2,
+    effective_max_threads:2,temperature_label:"CPU",temperature_control_c:39.8,temperature_cpu0_c:39,
+    temperature_cpu1_c:39.8,temperature_ap_c:null,temperature_bat_c:28,battery_level:100,powered:true,battery_good:true,good_samples:3};
+  rows[10].status="waiting";rows[10].report={status:"ok",hours:0.1,cpu:{avg:39.8,min:38,max:42}};
+  vm.runInContext("selected=11;renderSummary();renderTiers();renderDetail()",ctx);
+  assert.equal(ids.activeCount.textContent,"10 / 11");
+  assert(ids.tiers.textContent.includes("Obserwacja"));
+  assert(ids.tiers.textContent.includes("v0.6"));
+  assert(ids.detailBody.textContent.includes("CPU0"));
+  assert(ids.detailBody.textContent.includes("UzbrojonyNie"));
+  assert(ids.reportBody.textContent.includes("CPU · średnia"));
   rows[4].status="warm";rows[4].report={status:"ok",hours:1,hash_avg:2.5,accepted:6,thread_times:[]};
   vm.runInContext("selected=5;renderTiers();renderDetail()",ctx);
   assert.equal(ids.detailTitle.textContent,"A20E-05");
