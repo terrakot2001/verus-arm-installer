@@ -1,4 +1,4 @@
-TERRA FARM PANEL v0.3
+TERRA FARM PANEL v0.4
 ====================
 Lokalny panel monitorowania Terra Android v0.4 oraz v0.6 dla Linuxa (CachyOS).
 Wersja odczytowa; nie zmienia minera, autostartu, ADB, SSH ani ustawień
@@ -28,7 +28,7 @@ Wymagania: Python 3.10+ (biblioteka standardowa), bash, openssh,
 istniejący farm-access.sh oraz działające rejestracje SSH.
 Bez dodatkowych pakietów Pythona, bez sudo.
 
-Uruchamiaj wersje v0.3 z tego katalogu; nie nadpisuj starszego panelu.
+Uruchamiaj wersje v0.4 z tego katalogu; nie nadpisuj starszego panelu.
 
 Tryb demonstracyjny (sztuczne dane, brak połączeń SSH):
    bash uruchom.sh --demo
@@ -91,5 +91,7 @@ Interfejs przygotowany dla współczesnych przeglądarek. Próba na
 rzeczywistej farmie wymaga pierwszego uruchomienia na Twoim PC.
 Nie testowano z fizycznymi telefonami ani z prawdziwymi kluczami SSH.
 
-Wersja v0.3: CPU0/CPU1 w Android 13 prezentowane jako CPU, nie AP.
+Wersja v0.4: CPU0/CPU1 w Android 13 prezentowane jako CPU, nie AP.
 Tryb --demo zawiera v0.4 i v0.6 (worker 11 w obserwacji).
+
+Panel v0.4 dodatkowo obsługuje dowolne zweryfikowane nazwy czujników CPU z profilu Android13-r2.
