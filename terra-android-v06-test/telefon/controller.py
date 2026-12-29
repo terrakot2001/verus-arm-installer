@@ -524,7 +524,7 @@ def run(args):
                 "temperature_source": thermal_source(sample) if sample else None,
                 "cpu_sensors": dict(sample.cpu_sensors) if sample else {},
                 "battery_source": sample.battery_source if sample else (profile or {}).get("battery_source"),
-                "installer_revision": "android13-r3",
+                "installer_revision": "android13-r4",
                 "temperature_cpu0_c": sample.cpu0 if sample else None,
                 "temperature_cpu1_c": sample.cpu1 if sample else None,
                 "temperature_bat_c": sample.battery if sample else None,
@@ -588,8 +588,8 @@ def main():
     parser.add_argument("--state", required=True)
     parser.add_argument("--profile", required=True)
     args=parser.parse_args()
-    if not 1 <= args.initial <= args.maximum <= 2:
-        parser.error("Android13-r2 pilot requires 1..2 threads")
+    if not 1 <= args.initial <= args.maximum <= 8:
+        parser.error("Android13-r4 requires 1..8 threads")
     run(args)
 
 if __name__ == "__main__":

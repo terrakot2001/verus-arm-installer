@@ -1,10 +1,11 @@
-# Terra Android v0.6 – Android 13 Integrated r3 (TEST)
+# Terra Android v0.6 – Android 13 Full r4 (TEST POD NADZOREM)
 
 Instalator dla **Samsung Galaxy A20e / SM-A202F, Android 13 (SDK 33), Termux ARM64**.
 Nie wgrywa firmware, nie używa roota ani Magiska, nie zmienia SELinux, zabezpieczeń
-termicznych, emulacji baterii ani ustawień ADB Wi-Fi. Nie migruje działających
-workerów v0.4/v0.6. Wszystkie nowe instalacje zaczynają **od 0 wątków**.
-Limit na czas testów 2 wątki, start 1. Te progi nie są certyfikacją bezpieczeństwa.
+termicznych, emulacji baterii ani ustawień ADB Wi-Fi. Nowy instalator nie migruje działających
+workerów v0.4/v0.6. Osobny aktualizator r4 obsługuje zgodne r2/r3. Wszystkie nowe instalacje zaczynają **od 0 wątków**.
+Domyślny limit 8 wątków, start 1 po ręcznej zgodzie, przyrost o jeden wątek
+co najmniej co 120 s. Pierwsze obciążenie tylko pod nadzorem. Te progi nie są certyfikacją bezpieczeństwa.
 
 ## Obsługa ROM-ów
 - crDroid / LineageOS 20 / AOSP / GSI i inne ROM-y Android 13: wykrywanie według SDK
@@ -45,7 +46,7 @@ używa tej samej rezerwacji; inne telefony nie mogą jej przejąć.
 Rezerwacja nie tworzy jeszcze wpisu SSH. Nie usuwaj rezerwacji na ślepo.
 Instalator nie dotyka starych stagingów w Download.
 
-## 2. Telefon — prywatna pamięć Termuksa (r3)
+## 2. Telefon — prywatna pamięć Termuksa (r3/r4)
 Preferowane USB. Po potwierdzeniu prepare uruchamia tymczasowy serwer tylko na
 loopback PC i `adb reverse --no-rebind` tylko dla wybranego telefonu. Generuje
 jednorazowy adres i polecenie Termuksa z SHA256 archiwum. PC czeka do 15 minut.
@@ -89,7 +90,7 @@ Oczekujemy reason OBSERVE_ONLY, armed false, good_samples 3, 0 wątków (lub kom
 ochronnego, jeśli zasilanie/temperatura nie pozwalają na start). Sprawdź niezależnie
 fizyczną baterię (nie stosuj tego profilu bez ogniwa), czujniki, chłodzenie i zasilanie.
 Status GOOD to raport systemu, a nie test kondycji baterii.
-Po udanej instalacji r3 Termux wypisze konkretną komendę rejestracji PC:
+Po udanej instalacji r3/r4 Termux wypisze konkretną komendę rejestracji PC:
 ```bash
 bash register-v06.sh NR ADB_ID LOGIN
 ```
@@ -103,7 +104,7 @@ Panel:
 ```bash
 bash panel-v0.2/uruchom.sh
 ```
-Panel v0.4 (katalog panel-v0.2) obsługuje v0.4, stare v0.6 oraz Android13-r2/r3.
+Panel v0.4 (katalog panel-v0.2) obsługuje v0.4, stare v0.6 oraz Android13-r2/r3/r4.
 Nie steruje pracą, używa istniejącego farm-access.sh. Przed uruchomieniem nowego
 panelu zamknij stary.
 
@@ -127,6 +128,21 @@ Natychmiastowe polecenia zatrzymania:
 ~/verus-android/ctl disarm
 ~/verus-android/ctl stop
 ```
-Migracji istniejącego v0.4/v0.6, profili bez baterii oraz automatycznego startu
+Migracji v0.4, profili bez baterii oraz automatycznego startu
 kopania po restarcie nie wdrażamy bez odrębnej weryfikacji. Nie usuwaj istniejących
 danych, aby wymusić instalację.
+
+
+## 5. Aktualizacja już działającego Android13-r2/r3 do r4
+Nie uruchamiaj ponownie prepare ani install-phone dla zarejestrowanego telefonu.
+Pobierz `upgrade-full-v06.py` z przypiętego commitu i sprawdź jego sumę SHA256 z
+manifestu. Uruchom w lokalnym Termuksie `python3 upgrade-full-v06.py NR`.
+Aktualizator akceptuje tylko znane sumy controller.py i ctl r2/r3, sprawdza worker,
+zatrzymuje usługę i zachowuje trzy oryginalne pliki w prywatnym katalogu kopii.
+Zwiększa wyłącznie limit do 8 i aktualizuje obsługę zakresu 1–8 w kontrolerze i ctl.
+Nie zmienia profilu czujników, kluczy, portfela, poola, logów ani ochrony termicznej.
+W razie błędu próbuje przywrócić pliki i pozostawia usługę wyłączoną; nie uzbraja
+minera. Po sukcesie kontroler obserwuje przy 0 aktywnych wątkach.
+Ręcznie uzbrój dopiero po sprawdzeniu czujników i sprawnej baterii. Kontroler
+będzie zwiększać obciążenie tylko przy bezpiecznych odczytach. Nie zostawiaj
+pierwszego testu bez nadzoru. Nie ma gwarancji osiągnięcia 8 wątków.

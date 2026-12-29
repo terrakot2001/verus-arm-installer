@@ -147,7 +147,7 @@ PYDISARM
   return 1
 }
 set_limit() {
-  [[ $# == 1 && $1 =~ ^[12]$ ]] || { echo "Profil Android 13 TEST: ctl limit 1..2"; return 2; }
+  [[ $# == 1 && $1 =~ ^[1-8]$ ]] || { echo "Profil Android 13: ctl limit 1..8"; return 2; }
   [[ ! -e $base/armed && -e $service/down ]] && ! lock_busy || { echo "Najpierw ctl stop."; return 1; }
   sed -E "s/^THREADS=.*/THREADS=$1/;s/^INITIAL=.*/INITIAL=1/" "$base/config" > "$base/config.new"
   chmod 600 "$base/config.new"; mv "$base/config.new" "$base/config"

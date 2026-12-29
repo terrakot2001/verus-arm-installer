@@ -37,7 +37,7 @@ done
 wallet=${VERUS_WALLET:-RDhezf1xGKWWG8dxMKRcUhF6E5JZe2Erox}
 pool=${VERUS_POOL:-stratum+tcp://verus.farm:9999}
 [[ $wallet =~ ^R[1-9A-HJ-NP-Za-km-z]{33}$ && $pool =~ ^stratum\+tcp://[A-Za-z0-9.-]+:[0-9]+$ ]] || fail 'Niepoprawny portfel/pool.'
-echo "Worker $worker, serial $expected, pool $pool, publiczny adres $wallet; max 2, start 1."
+echo "Worker $worker, serial $expected, pool $pool, publiczny adres $wallet; max 8, start 1."
 echo "Firmware: $(prop ro.build.fingerprint)"
 echo 'Instaluje tylko na nowym telefonie, bez uruchamiania minera.'
 read -rp 'Potwierdz dane, zaleznosci i instalacje (TAK): ' answer
@@ -101,7 +101,7 @@ echo "$version_output"
 [[ $version_output =~ ([0-9]+\.[0-9]+\.[0-9]+) ]] || fail 'Nie rozpoznano wersji.'
 dpkg --compare-versions "${BASH_REMATCH[1]}" ge 1.1.1 || fail 'Wymagane Primo >=1.1.1.'
 {
-    printf 'WALLET=%q\nPOOL=%q\nWORKER=%q\nTHREADS=2\nINITIAL=1\nPYTHON=%q\nMINER=%q\n' "$wallet" "$pool" "$worker" "$(command -v python3)" "$base/bin/primo-arm-miner"
+    printf 'WALLET=%q\nPOOL=%q\nWORKER=%q\nTHREADS=8\nINITIAL=1\nPYTHON=%q\nMINER=%q\n' "$wallet" "$pool" "$worker" "$(command -v python3)" "$base/bin/primo-arm-miner"
 } > "$work/app/config"
 cat > "$work/service/run" <<'RUN'
 #!/data/data/com.termux/files/usr/bin/sh
@@ -117,7 +117,7 @@ cat > "$work/boot" <<'BOOT'
 termux-wake-lock || exit 1
 . "$PREFIX/etc/profile.d/start-services.sh"
 BOOT
-touch "$work/app/.managed-v06" "$work/app/.managed-android13-r3"
+touch "$work/app/.managed-v06" "$work/app/.managed-android13-r4"
 chmod 700 "$work/service/run" "$work/boot"
 bash -n "$work/app/ctl"; bash -n "$work/app/mine"; sh -n "$work/service/run"; sh -n "$work/boot"
 python3 -m py_compile "$work/app/controller.py" "$work/app/report.py"
