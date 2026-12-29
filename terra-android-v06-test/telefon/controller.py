@@ -11,6 +11,7 @@ import signal
 import subprocess
 import time
 import sys
+import uuid
 from dataclasses import dataclass
 
 # Conservative experimental settings, not manufacturer's hardware limits.
@@ -324,6 +325,13 @@ def write_status(path, state):
         f.write("\n")
     os.replace(tmp, path)
 
+def armed_for_session(path, session_id):
+    """Old markers (including empty v0.6 markers) never arm a new process."""
+    try:
+        return path.read_text(encoding="ascii").strip() == session_id
+    except (OSError, UnicodeError):
+        return False
+
 def run(args):
     # No extra threads are started; preexec_fn is only used in this single-thread process.
     stopping = False
@@ -339,6 +347,7 @@ def run(args):
     last_key = None
     good_samples = 0
     armed_file = path.parent / "armed"
+    session_id = uuid.uuid4().hex
     try:
         while not stopping:
             start = time.monotonic()
@@ -357,11 +366,11 @@ def run(args):
                 break
             now = time.monotonic()
             good_samples = min(3, good_samples + 1) if safe_to_start(sample) else 0
-            armed = armed_file.is_file()
+            armed = armed_for_session(armed_file, session_id)
             reason = policy.update(sample, now, running=miner.proc is not None,
                                    sensor_timeout=sensor_timeout, armed=armed)
             # If disarmed, error paths also cannot launch. Re-check marker just before launch.
-            miner.apply(policy.threads if armed and armed_file.is_file() else 0, now)
+            miner.apply(policy.threads if armed and armed_for_session(armed_file, session_id) else 0, now)
             # If controller dies, PR_SET_PDEATHSIG kills the miner as a second line of defense.
             state = {
                 "release": RELEASE, "worker": args.worker, "controller_pid": os.getpid(),
@@ -376,7 +385,7 @@ def run(args):
                 "powered": sample.powered if sample else None,
                 "battery_good": sample.battery_good if sample else None,
                 "battery_level": sample.battery_level if sample else None,
-                "armed": armed, "good_samples": good_samples,
+                "armed": armed, "session_id": session_id, "good_samples": good_samples,
                 "thermal_status": sample.status if sample else None,
                 "desired_threads": policy.threads, "active_threads": miner.threads,
                 "max_threads": args.maximum, "effective_max_threads": policy.effective_maximum,
@@ -396,6 +405,7 @@ def run(args):
         write_status(path, {
             "release": RELEASE, "worker": args.worker, "controller_pid": os.getpid(), "updated_at": time.time(),
             "active_threads": 0, "desired_threads": 0, "max_threads": args.maximum,
+            "armed": False, "session_id": session_id,
             "reason": "CONTROLLER_STOPPED", "miner_pid": None,
             "effective_max_threads": policy.effective_maximum,
             "sensor_timeouts": policy.timeout_count, "sensor_errors": policy.sensor_errors,
