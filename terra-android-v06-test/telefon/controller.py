@@ -524,7 +524,7 @@ def run(args):
                 "temperature_source": thermal_source(sample) if sample else None,
                 "cpu_sensors": dict(sample.cpu_sensors) if sample else {},
                 "battery_source": sample.battery_source if sample else (profile or {}).get("battery_source"),
-                "installer_revision": "android13-r2",
+                "installer_revision": "android13-r3",
                 "temperature_cpu0_c": sample.cpu0 if sample else None,
                 "temperature_cpu1_c": sample.cpu1 if sample else None,
                 "temperature_bat_c": sample.battery if sample else None,

@@ -6,7 +6,7 @@ fail(){ echo "BLAD: $*" >&2; exit 1; }
 [[ ${PREFIX:-} == /data/data/com.termux/files/usr && ${HOME:-} == /data/data/com.termux/files/home ]] || fail 'Uruchom w aplikacji Termux.'
 (( EUID != 0 )) || fail 'Nie uruchamiaj jako root.'
 src=$(cd -- "$(dirname -- "$0")" && pwd)
-[[ -r $src/worker && -r $src/farm-key.pub && -r $src/expected-serial && -r $src/expected-firmware ]] || fail 'Brak plikow z prepare.'
+[[ -r $src/worker && -r $src/farm-key.pub && -r $src/expected-serial && -r $src/expected-firmware && -r $src/adb-id && -r $src/api-available ]] || fail 'Brak plikow z prepare.'
 (cd "$src"; sha256sum -c SHA256SUMS) || fail 'Niekompletna paczka.'
 source "$src/device-check.sh"
 prop(){ /system/bin/getprop "$1"; }
@@ -17,6 +17,9 @@ terra_device_ok "$(prop ro.build.version.sdk)" "$(prop ro.product.model)" "$(pro
 worker=$(cat "$src/worker")
 pub=$(cat "$src/farm-key.pub")
 expected=$(cat "$src/expected-serial")
+adb_id=$(cat "$src/adb-id")
+api_available=$(cat "$src/api-available")
+[[ $adb_id =~ ^[A-Za-z0-9_.:-]+$ && $api_available =~ ^[01]$ ]] || fail 'Niepoprawne metadane PC.' 
 [[ $worker =~ ^([1-9]|1[0-9]|20)$ && $pub =~ ^ssh-ed25519\ [A-Za-z0-9+/]+={0,2}$ && $expected =~ ^[A-Za-z0-9_-]+$ ]] || fail 'Niepoprawne parametry przygotowania.'
 # ro.serialno can be restricted in app context: PC already checked exact target.
 # Require worker and serial on screen, refuse contradictory readable serial.
@@ -57,7 +60,7 @@ python3 -c 'import sys; assert sys.version_info >= (3,10)'  || fail 'Wymagany Py
 [[ -x $PREFIX/share/termux-services/svlogger ]] || fail 'Brak loggera termux-services.'
 # API is optional; use it only if native battery telemetry is not accessible.
 if ! command -v termux-battery-status >/dev/null; then
-    if /system/bin/pm path com.termux.api 2>/dev/null | grep -q '^package:'; then
+    if [[ $api_available == 1 ]]; then
         pkg install -y termux-api || echo 'UWAGA: brak narzedzia API; proba natywnego odczytu baterii.'
     fi
 fi
@@ -114,7 +117,7 @@ cat > "$work/boot" <<'BOOT'
 termux-wake-lock || exit 1
 . "$PREFIX/etc/profile.d/start-services.sh"
 BOOT
-touch "$work/app/.managed-v06" "$work/app/.managed-android13-r2"
+touch "$work/app/.managed-v06" "$work/app/.managed-android13-r3"
 chmod 700 "$work/service/run" "$work/boot"
 bash -n "$work/app/ctl"; bash -n "$work/app/mine"; sh -n "$work/service/run"; sh -n "$work/boot"
 python3 -m py_compile "$work/app/controller.py" "$work/app/report.py"
@@ -142,4 +145,6 @@ echo '=== STATUS: BEZ KOPANIA ==='
 echo 'Zachowano profil czujnikow i kopie start-services.sh. Po restarcie wymagana jest nowa zgoda arm.'
 
 "$base/ctl" status
-echo 'Porownaj odcisk klucza hosta z komunikatu SSH i zarejestruj telefon na PC (farm-access.sh register).'
+echo 'Porownaj odcisk klucza hosta z komunikatu SSH. Na PC w tym samym katalogu repo wykonaj:'
+printf 'bash register-v06.sh %s %s %s\n' "$worker" "$adb_id" "$(whoami)"
+echo 'Adres wlan0 zostanie odczytany przez ADB. Nie odlaczaj jeszcze telefonu.'

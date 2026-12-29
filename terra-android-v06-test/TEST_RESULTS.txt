@@ -1,53 +1,51 @@
-test_arm_session_marker (__main__.Compatibility.test_arm_session_marker) ... ok
-test_controller_restarts_disarmed (__main__.Compatibility.test_controller_restarts_disarmed) ... [Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 5, "updated_at": 1798566284.2863824, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r2", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": true, "session_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "good_samples": 1, "thermal_status": 0, "desired_threads": 0, "active_threads": 0, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "WAIT_SAFE", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": null, "sensor_error": null}
-[Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 5, "updated_at": 1798566284.2867439, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r2", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": true, "session_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "good_samples": 2, "thermal_status": 0, "desired_threads": 1, "active_threads": 1, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "START", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": 99, "sensor_error": null}
-[Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 5, "updated_at": 1798566284.2869635, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r2", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": true, "session_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "good_samples": 3, "thermal_status": 0, "desired_threads": 1, "active_threads": 1, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "RAMP_WAIT", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": 99, "sensor_error": null}
+Terra Android v0.6 Android13 integrated r3 — local regression results
+54 Python tests; actual Android r3 transfer, runit and upstream installer still require device verification.
+test_arm_session_marker (test_v06.Compatibility.test_arm_session_marker) ... ok
+test_controller_restarts_disarmed (test_v06.Compatibility.test_controller_restarts_disarmed) ... [Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 11, "updated_at": 1798567138.528119, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r3", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": true, "session_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "good_samples": 1, "thermal_status": 0, "desired_threads": 0, "active_threads": 0, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "WAIT_SAFE", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": null, "sensor_error": null}
+[Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 11, "updated_at": 1798567138.5284395, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r3", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": true, "session_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "good_samples": 2, "thermal_status": 0, "desired_threads": 1, "active_threads": 1, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "START", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": 99, "sensor_error": null}
+[Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 11, "updated_at": 1798567138.528665, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r3", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": true, "session_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "good_samples": 3, "thermal_status": 0, "desired_threads": 1, "active_threads": 1, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "RAMP_WAIT", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": 99, "sensor_error": null}
 [Terra Android] Controller stopped; miner terminated.
-[Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 5, "updated_at": 1798566284.2879217, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r2", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": false, "session_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "good_samples": 1, "thermal_status": 0, "desired_threads": 0, "active_threads": 0, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "OBSERVE_ONLY", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": null, "sensor_error": null}
+[Terra Android] {"release": "0.6", "worker": "3", "controller_pid": 11, "updated_at": 1798567138.5307102, "temperature_ap_c": null, "temperature_cpu_c": 40, "temperature_source": "HAL_CPU_TYPED", "cpu_sensors": {}, "battery_source": "TERMUX_API", "installer_revision": "android13-r3", "temperature_cpu0_c": 39, "temperature_cpu1_c": 40, "temperature_bat_c": 28, "temperature_realbat_c": null, "powered": true, "battery_good": true, "battery_level": 100, "armed": false, "session_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "good_samples": 1, "thermal_status": 0, "desired_threads": 0, "active_threads": 0, "max_threads": 2, "effective_max_threads": 2, "cap_reason": "CONFIGURED", "reason": "OBSERVE_ONLY", "sensor_timeouts": 0, "sensor_errors": 0, "miner_starts": 0, "unexpected_miner_exits": 0, "miner_pid": null, "sensor_error": null}
 [Terra Android] Controller stopped; miner terminated.
 ok
-test_fake_miner (__main__.Compatibility.test_fake_miner) ... [Terra Android] worker=1; started 1 threads, PID=6
+test_fake_miner (test_v06.Compatibility.test_fake_miner) ... [Terra Android] worker=1; started 1 threads, PID=12
 ok
-test_panel_active (__main__.Compatibility.test_panel_active) ... ok
-test_panel_unsafe (__main__.Compatibility.test_panel_unsafe) ... ok
-test_panel_v04 (__main__.Compatibility.test_panel_v04) ... ok
-test_panel_v06 (__main__.Compatibility.test_panel_v06) ... ok
-test_panel_v06_not_ap (__main__.Compatibility.test_panel_v06_not_ap) ... ok
-test_panel_v06_power_limits (__main__.Compatibility.test_panel_v06_power_limits) ... ok
-test_report_cpu (__main__.Compatibility.test_report_cpu) ... ok
-test_battery_power (__main__.Policy.test_battery_power) ... ok
-test_disarm_running (__main__.Policy.test_disarm_running) ... ok
-test_disarmed (__main__.Policy.test_disarmed) ... ok
-test_missing_sensor (__main__.Policy.test_missing_sensor) ... ok
-test_repeated_timeout_cap (__main__.Policy.test_repeated_timeout_cap) ... ok
-test_start_ramp (__main__.Policy.test_start_ramp) ... ok
-test_thermal (__main__.Policy.test_thermal) ... ok
-test_bad_bat (__main__.Sensor.test_bad_bat) ... ok
-test_battery (__main__.Sensor.test_battery) ... ok
-test_hal (__main__.Sensor.test_hal) ... ok
-test_hal_invalid (__main__.Sensor.test_hal_invalid) ... ok
-test_sample (__main__.Sensor.test_sample) ... ok
+test_panel_active (test_v06.Compatibility.test_panel_active) ... ok
+test_panel_unsafe (test_v06.Compatibility.test_panel_unsafe) ... ok
+test_panel_v04 (test_v06.Compatibility.test_panel_v04) ... ok
+test_panel_v06 (test_v06.Compatibility.test_panel_v06) ... ok
+test_panel_v06_not_ap (test_v06.Compatibility.test_panel_v06_not_ap) ... ok
+test_panel_v06_power_limits (test_v06.Compatibility.test_panel_v06_power_limits) ... ok
+test_report_cpu (test_v06.Compatibility.test_report_cpu) ... ok
+test_battery_power (test_v06.Policy.test_battery_power) ... ok
+test_disarm_running (test_v06.Policy.test_disarm_running) ... ok
+test_disarmed (test_v06.Policy.test_disarmed) ... ok
+test_missing_sensor (test_v06.Policy.test_missing_sensor) ... ok
+test_repeated_timeout_cap (test_v06.Policy.test_repeated_timeout_cap) ... ok
+test_start_ramp (test_v06.Policy.test_start_ramp) ... ok
+test_thermal (test_v06.Policy.test_thermal) ... ok
+test_bad_bat (test_v06.Sensor.test_bad_bat) ... ok
+test_battery (test_v06.Sensor.test_battery) ... ok
+test_hal (test_v06.Sensor.test_hal) ... ok
+test_hal_invalid (test_v06.Sensor.test_hal_invalid) ... ok
+test_sample (test_v06.Sensor.test_sample) ... ok
+test_api_alternate_capacity (test_adaptive.Adaptive.test_api_alternate_capacity) ... ok
+test_device_variants (test_adaptive.Adaptive.test_device_variants) ... ok
+test_differing_names_and_max_of_all_cpu (test_adaptive.Adaptive.test_differing_names_and_max_of_all_cpu) ... ok
+test_firmware_change (test_adaptive.Adaptive.test_firmware_change) ... ok
+test_inventory_changed_stops_read (test_adaptive.Adaptive.test_inventory_changed_stops_read) ... ok
+test_native_battery (test_adaptive.Adaptive.test_native_battery) ... ok
+test_no_fallback_on_simulation (test_adaptive.Adaptive.test_no_fallback_on_simulation) ... ok
+test_no_runtime_source_fallback (test_adaptive.Adaptive.test_no_runtime_source_fallback) ... ok
+test_panel_typed (test_adaptive.Adaptive.test_panel_typed) ... ok
+test_prepare_mock_adb (test_adaptive.Adaptive.test_prepare_mock_adb) ... ok
+test_profile_api_fallback (test_adaptive.Adaptive.test_profile_api_fallback) ... ok
+test_profile_native_3_samples (test_adaptive.Adaptive.test_profile_native_3_samples) ... ok
+test_single_cpu_typed_sensor (test_adaptive.Adaptive.test_single_cpu_typed_sensor) ... ok
+test_bootstrap_success_and_bad_checksum (test_transfer.Transfer.test_bootstrap_success_and_bad_checksum) ... ok
 
 ----------------------------------------------------------------------
-Ran 22 tests in 0.012s
-
-OK
-test_api_alternate_capacity (__main__.Adaptive.test_api_alternate_capacity) ... ok
-test_device_variants (__main__.Adaptive.test_device_variants) ... ok
-test_differing_names_and_max_of_all_cpu (__main__.Adaptive.test_differing_names_and_max_of_all_cpu) ... ok
-test_firmware_change (__main__.Adaptive.test_firmware_change) ... ok
-test_inventory_changed_stops_read (__main__.Adaptive.test_inventory_changed_stops_read) ... ok
-test_native_battery (__main__.Adaptive.test_native_battery) ... ok
-test_no_fallback_on_simulation (__main__.Adaptive.test_no_fallback_on_simulation) ... ok
-test_no_runtime_source_fallback (__main__.Adaptive.test_no_runtime_source_fallback) ... ok
-test_panel_typed (__main__.Adaptive.test_panel_typed) ... ok
-test_prepare_mock_adb (__main__.Adaptive.test_prepare_mock_adb) ... ok
-test_profile_api_fallback (__main__.Adaptive.test_profile_api_fallback) ... ok
-test_profile_native_3_samples (__main__.Adaptive.test_profile_native_3_samples) ... ok
-test_single_cpu_typed_sensor (__main__.Adaptive.test_single_cpu_typed_sensor) ... ok
-
-----------------------------------------------------------------------
-Ran 13 tests in 1.286s
+Ran 36 tests in 4.585s
 
 OK
 test_api (test_panel.HTTPTest.test_api) ... ok
@@ -70,9 +68,8 @@ test_warm (test_panel.ParserTest.test_warm) ... ok
 test_worker_mismatch (test_panel.ParserTest.test_worker_mismatch) ... ok
 
 ----------------------------------------------------------------------
-Ran 18 tests in 0.860s
+Ran 18 tests in 0.866s
 
 OK
 Frontend: 20 kart, 3 poziomy, wybór i raport OK (symulowany DOM).
 Shell syntax: PASS
-53 Python tests, frontend simulated DOM; actual Android/runit/upstream installer not tested.

@@ -1,4 +1,4 @@
-# Terra Android v0.6 – Android 13 Adaptive r2 (TEST)
+# Terra Android v0.6 – Android 13 Integrated r3 (TEST)
 
 Instalator dla **Samsung Galaxy A20e / SM-A202F, Android 13 (SDK 33), Termux ARM64**.
 Nie wgrywa firmware, nie używa roota ani Magiska, nie zmienia SELinux, zabezpieczeń
@@ -39,15 +39,26 @@ nie nadpisze istniejącej rejestracji. Po potwierdzeniu nada tylko DUMP, umożli
 odczyt diagnostyczny. Jeżeli nie ma Termux i Termux:Boot, spróbuje użyć wcześniej
 zweryfikowanej pamięci cache farmy. Gdy jej nie ma, zainstaluj oficjalne aplikacje
 z tego samego źródła (np. F-Droid). Nie odinstalowuje aplikacji ani danych.
-Do telefonu kopiuje wyłącznie publiczny klucz SSH i paczkę z sumami SHA256.
+Numer zostaje zarezerwowany dla serialu i firmware w
+`~/.config/verus-farm/pending-v06/NR`. Powtorzenie z tym samym numerem (lub auto)
+używa tej samej rezerwacji; inne telefony nie mogą jej przejąć.
+Rezerwacja nie tworzy jeszcze wpisu SSH. Nie usuwaj rezerwacji na ślepo.
+Instalator nie dotyka starych stagingów w Download.
 
-## 2. Telefon
-Otwórz Termux:Boot raz, następnie Termux. Wykonaj `termux-setup-storage` i zezwól
-na dostęp do plików. Wklej dokładnie komendę wydrukowaną przez prepare, np. dla
-workera 12:
-```bash
-cd /sdcard/Download/terra-v06-12 && sha256sum -c SHA256SUMS && bash install-phone.sh
-```
+## 2. Telefon — prywatna pamięć Termuksa (r3)
+Preferowane USB. Po potwierdzeniu prepare uruchamia tymczasowy serwer tylko na
+loopback PC i `adb reverse --no-rebind` tylko dla wybranego telefonu. Generuje
+jednorazowy adres i polecenie Termuksa z SHA256 archiwum. PC czeka do 15 minut.
+Otwórz Termux:Boot raz, następnie Termux. Wklej **całą wydrukowaną komendę**.
+Paczka trafia do nowego prywatnego katalogu `~/.terra06-download.*`, a nie do
+`/sdcard`. Nie trzeba nadawać uprawnień do pamięci współdzielonej ani używać roota.
+Przed rozpakowaniem sprawdzany jest hash archiwum, po rozpakowaniu manifest.
+Po potwierdzeniu transferu PC zamyka serwer i usuwa tylko własne przekierowanie.
+Po przerwaniu powtórz prepare dla tego samego numeru. Nie nadpisuje starych danych.
+Paczka zawiera wyłącznie publiczny klucz farmy, nie prywatny.
+Jeśli firmware odrzuca adb reverse, zatrzymaj instalację i zgłoś błąd; nie zmieniaj
+uprawnień systemowych na siłę.
+
 Instalator potwierdza w Termux zgodność urządzenia i fingerprintu z PC, pyta o
 potwierdzenie portfela, poola i pakietów, instaluje brakujące zależności (bez pełnej
 aktualizacji Termuksa). Odczytuje czujniki i zapisuje profil. Jeżeli natywny BAT jest
@@ -78,14 +89,23 @@ Oczekujemy reason OBSERVE_ONLY, armed false, good_samples 3, 0 wątków (lub kom
 ochronnego, jeśli zasilanie/temperatura nie pozwalają na start). Sprawdź niezależnie
 fizyczną baterię (nie stosuj tego profilu bez ogniwa), czujniki, chłodzenie i zasilanie.
 Status GOOD to raport systemu, a nie test kondycji baterii.
-Na PC, po odczytaniu IP, loginu i odcisku hosta SSH z telefonu:
+Po udanej instalacji r3 Termux wypisze konkretną komendę rejestracji PC:
 ```bash
-bash register-v06.sh NR ADB_ID IP LOGIN
+bash register-v06.sh NR ADB_ID LOGIN
+```
+Adres IP z wlan0 jest pobierany przez ADB. Telefon powinien być w sieci farmy.
+Przed zaakceptowaniem SSH porównaj odcisk hosta z tym wydrukowanym w Termuksie.
+Istniejąca instalacja r2: NIE instaluj ponownie. Zamiast tego użyj
+`bash register-v06.sh --adopt-r2 NR ADB_ID LOGIN`; skrypt sprawdzi metadane starej
+paczki w Download przez ADB i zarejestruje telefon bez zmian w Termuksie.
+Jeśli IP nie jest jednoznaczne, można podać cztery argumenty NR ADB_ID IP LOGIN.
+Panel:
+```bash
 bash panel-v0.2/uruchom.sh
 ```
-Przed akceptacją porównaj odcisk hosta. Panel v0.4 (katalog panel-v0.2) obsługuje
-v0.4, stare v0.6 oraz Android13-r2. Nie steruje pracą, używa istniejącego farm-access.sh.
-Przed uruchomieniem nowego panelu zamknij stary.
+Panel v0.4 (katalog panel-v0.2) obsługuje v0.4, stare v0.6 oraz Android13-r2/r3.
+Nie steruje pracą, używa istniejącego farm-access.sh. Przed uruchomieniem nowego
+panelu zamknij stary.
 
 ## 4. Pierwszy test POD NADZOREM
 Przed uzbrojeniem wykonaj restart Androida, sprawdź status, SSH, licznik runsvdir

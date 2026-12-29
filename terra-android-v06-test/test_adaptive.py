@@ -92,37 +92,100 @@ class Adaptive(unittest.TestCase):
             self.assertEqual(p.returncode==0,ok,args)
 
     def test_prepare_mock_adb(self):
-        # Exercise the real staging shell with a fake authorized A20e and no actual ADB.
+        # Mock ADB only. Real HTTP server, curl, archive validation and reservation.
+        import re, tarfile, urllib.request, io
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); pc=root/".config/verus-farm";pc.mkdir(parents=True)
             subprocess.run(["ssh-keygen","-q","-t","ed25519","-N","","-f",str(pc/"id_ed25519")],check=True)
             bin=root/"bin";bin.mkdir();adb=bin/"adb"
             adb.write_text(r"""#!/usr/bin/env python3
-import os,sys,shutil,pathlib
+import os,sys,pathlib
 a=sys.argv[1:]
 assert a[:2]==["-s","fake-device"],a
 a=a[2:]
 props={"ro.serialno":"TESTSERIAL","ro.product.model":"LineageOS","ro.product.vendor.model":"SM-A202F","ro.product.device":"generic_arm64","ro.product.vendor.device":"a20e","ro.build.version.release":"13","ro.build.version.sdk":"33","ro.product.cpu.abilist":"arm64-v8a","ro.build.fingerprint":"test/fingerprint"}
-stage=pathlib.Path(os.environ["HOME"])/"staged"
 with open(pathlib.Path(os.environ["HOME"])/"adb.log","a") as f:f.write(" ".join(a)+"\n")
 if a==["get-state"]:print("device")
 elif a[:2]==["shell","getprop"]:print(props[a[2]])
 elif a[:3]==["shell","pm","path"]:print("package:/data/app/test.apk")
 elif a[:3]==["shell","pm","grant"]:pass
 elif a[:3]==["shell","dumpsys","package"]:print("android.permission.DUMP: granted=true")
-elif a[:3]==["shell","test","-e"]:sys.exit(1 if not stage.exists() else 0)
-elif a[:2]==["shell","mkdir"]:stage.mkdir()
-elif a[0]=="push":shutil.copytree(a[1],stage,dirs_exist_ok=True)
+elif a[:2]==["reverse","--no-rebind"]:assert a[2]==a[3]
+elif a[:2]==["reverse","--remove"]:pass
+elif a[:7]==["shell","ip","-4","-o","addr","show","dev"]:print("3: wlan0 inet 192.168.0.200/24")
+elif a[:2]==["shell","cat"]:
+    old=pathlib.Path(os.environ["HOME"])/"old-r2"
+    assert a[2].startswith("/sdcard/Download/terra-v06-12/")
+    print((old/pathlib.Path(a[2]).name).read_text().strip())
 else:raise SystemExit("unexpected "+str(a))
 """)
             adb.chmod(0o700)
             env=dict(os.environ,HOME=str(root),PATH=str(bin)+":"+os.environ["PATH"])
-            def prepare(): return subprocess.run(["bash",str(ROOT/"prepare-v06.sh"),"12","fake-device"],input="TAK\n",text=True,capture_output=True,env=env)
-            result=prepare();self.assertEqual(result.returncode,0,result.stderr+result.stdout)
-            self.assertEqual((root/"staged/worker").read_text().strip(),"12")
-            self.assertEqual((root/"staged/expected-firmware").read_text().strip(),"test/fingerprint")
-            self.assertFalse((root/"staged/id_ed25519").exists())
-            subprocess.run(["sha256sum","-c","SHA256SUMS"],cwd=root/"staged",check=True,capture_output=True)
-            self.assertNotEqual(prepare().returncode,0)
+            def prepare(number):
+                p=subprocess.Popen(["bash",str(ROOT/"prepare-v06.sh"),number,"fake-device"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,env=env)
+                try:
+                    p.stdin.write("TAK\n");p.stdin.flush()
+                    for line in p.stdout:
+                        m=re.search(r"http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]+",line)
+                        if m:
+                            url=m.group()
+                            with urllib.request.urlopen(url,timeout=5) as r:data=r.read()
+                            with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+                                self.assertNotIn("id_ed25519",t.getnames())
+                                self.assertEqual(t.extractfile("worker").read().strip(),b"12")
+                                self.assertEqual(t.extractfile("expected-firmware").read().strip(),b"test/fingerprint")
+                                self.assertEqual(t.extractfile("api-available").read().strip(),b"1")
+                                # Validate manifest in memory (no extraction of untrusted archive).
+                                import hashlib
+                                for row in t.extractfile("SHA256SUMS").read().decode().splitlines():
+                                    digest,name=row.split()
+                                    self.assertEqual(hashlib.sha256(t.extractfile(name).read()).hexdigest(),digest)
+                            urllib.request.urlopen(url+"/ok",timeout=5).close()
+                            break
+                    rest,_=p.communicate(timeout=10)
+                    self.assertEqual(p.returncode,0,rest)
+                finally:
+                    if p.poll() is None:p.kill();p.wait()
+                    p.stdout.close();p.stdin.close()
+            prepare("12")
+            self.assertEqual((pc/"pending-v06/12").read_text(),"TESTSERIAL\ntest/fingerprint\n")
+            prepare("auto")
+            self.assertEqual(list((pc/"pending-v06").iterdir()),[pc/"pending-v06/12"])
+            conflict=subprocess.run(["bash",str(ROOT/"prepare-v06.sh"),"13","fake-device"],input="TAK\n",text=True,capture_output=True,env=env)
+            self.assertNotEqual(conflict.returncode,0)
+            self.assertNotIn("/sdcard",(root/"adb.log").read_text())
+            self.assertEqual((root/"adb.log").read_text().count("reverse --remove"),2)
+            # Register by detected IP, using the existing farm interface.
+            farm=root/"farma-a20e";farm.mkdir()
+            (farm/"farm-access.sh").write_text(r"""#!/bin/bash
+set -e
+if [[ $1 == register ]]; then
+    [[ $2 == 12 && $3 == 192.168.0.200 && $4 == u0_a123 ]]
+    mkdir -p "$HOME/.config/verus-farm/targets"
+    printf '%s %s\n' "$3" "$4" > "$HOME/.config/verus-farm/targets/$2"
+else
+    [[ $1 == status && $2 == 12 ]]
+fi
+""")
+            result=subprocess.run(["bash",str(ROOT/"register-v06.sh"),"12","fake-device","u0_a123"],env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual((pc/"provision-serials/12").read_text(),"TESTSERIAL\n")
+            self.assertFalse((pc/"pending-v06/12").exists())
+            self.assertNotEqual(subprocess.run(["bash",str(ROOT/"register-v06.sh"),"12","fake-device","u0_a123"],env=env,capture_output=True).returncode,0)
+            # Existing r2 installation can register without staging or reinstalling.
+            (pc/"targets/12").unlink();(pc/"provision-serials/12").unlink()
+            old=root/"old-r2";old.mkdir()
+            (old/"worker").write_text("12")
+            (old/"expected-serial").write_text("OTHER")
+            (old/"expected-firmware").write_text("test/fingerprint")
+            adopt=["bash",str(ROOT/"register-v06.sh"),"--adopt-r2","12","fake-device","u0_a123"]
+            result=subprocess.run(adopt,input="TAK\n",env=env,capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse((pc/"pending-v06/12").exists())
+            (old/"expected-serial").write_text("TESTSERIAL")
+            result=subprocess.run(adopt,input="TAK\n",env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual((pc/"provision-serials/12").read_text(),"TESTSERIAL\n")
+            self.assertFalse((pc/"pending-v06/12").exists())
 
 if __name__=="__main__":unittest.main(verbosity=2)
