@@ -147,7 +147,7 @@ PYDISARM
   return 1
 }
 set_limit() {
-  [[ $# == 1 && $1 =~ ^[1-8]$ ]] || { echo "ctl limit 1..8"; return 2; }
+  [[ $# == 1 && $1 =~ ^[12]$ ]] || { echo "Profil Android 13 TEST: ctl limit 1..2"; return 2; }
   [[ ! -e $base/armed && -e $service/down ]] && ! lock_busy || { echo "Najpierw ctl stop."; return 1; }
   sed -E "s/^THREADS=.*/THREADS=$1/;s/^INITIAL=.*/INITIAL=1/" "$base/config" > "$base/config.new"
   chmod 600 "$base/config.new"; mv "$base/config.new" "$base/config"
@@ -160,6 +160,7 @@ case "${1:-status}" in
   limit) shift; set_limit "$@" ;;
   stop) stop ;;
   restart) stop; start ;;
+  probe) exec "$PYTHON" "$base/controller.py" --check-profile "$base/sensor-profile.json" ;;
   status)
     printf 'Terra Android v0.6 | Worker: %s | Maks. watki: %s | Pool: %s\n' "$WORKER" "$THREADS" "$POOL"
     if [[ -e $service/down ]]; then echo 'Autostart: OFF'; else echo 'Autostart: ON'; fi
@@ -168,5 +169,5 @@ case "${1:-status}" in
     ;;
   log) exec tail -n 30 -F "$log" ;;
   report) exec "$PYTHON" "$base/report.py" "$LOGDIR/sv/verus-android" ;;
-  *) echo 'Uzycie: ctl start|stop|restart|status|log|report|arm|disarm|limit' >&2; exit 2 ;;
+  *) echo 'Uzycie: ctl start|stop|restart|status|log|report|probe|arm|disarm|limit' >&2; exit 2 ;;
 esac
