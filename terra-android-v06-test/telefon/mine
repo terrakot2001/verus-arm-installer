@@ -1,0 +1,8 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+base="$HOME/verus-android"
+source "$base/config"
+cd "$base"
+# flock prevents a test and the supervised miner running simultaneously.
+# The thermal controller owns the miner lifecycle. Its lock prevents duplicate guards.
+exec flock -n -F "$base/miner.lock" "$PYTHON" "$base/controller.py" --miner "$MINER" --wallet "$WALLET" --pool "$POOL" --worker "$WORKER" --maximum "$THREADS" --initial "$INITIAL" --state "$base/status.json"

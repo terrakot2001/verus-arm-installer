@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Terra • Farma A20e</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 42 42" aria-hidden="true"><rect x="1" y="1" width="40" height="40" rx="12" fill="#163a35" stroke="#286653"/><path d="M11 13h20M21 13v17M11 20h5M26 20h5" fill="none" stroke="#71e7b6" stroke-width="2.7" stroke-linecap="round"/></svg>
+        <div><h1>Terra <span>Farm</span></h1><p>Galaxy A20e · 20 stanowisk</p></div>
+      </div>
+      <div class="top-controls">
+        <span id="demoBadge" class="demo" hidden>DEMO · dane przykładowe</span>
+        <span class="local"><i></i> Lokalnie · tylko odczyt</span>
+        <button id="refresh" class="btn primary"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Odśwież</button>
+      </div>
+    </header>
+    <div id="banner" class="banner" role="status" hidden></div>
+    <section class="summary" aria-label="Podsumowanie farmy">
+      <article class="metric"><span>Pracujące minery</span><strong id="activeCount">—</strong><small id="activeSub">oczekuję na odczyt</small></article>
+      <article class="metric"><span>Połączenie SSH</span><strong id="onlineCount">—</strong><small id="onlineSub">—</small></article>
+      <article class="metric"><span>Aktywne wątki</span><strong id="threadsCount">—</strong><small id="threadsSub">—</small></article>
+      <article class="metric"><span>Najwyższa temp. CPU/AP</span><strong id="maxAP">—</strong><small id="maxAPSub">—</small></article>
+      <article class="metric attention"><span>Wymagają uwagi</span><strong id="attentionCount">—</strong><small id="attentionSub">—</small></article>
+    </section>
+    <section class="workarea">
+      <div class="rack">
+        <div class="toolbar">
+          <div class="heading"><h2>Stanowiska</h2><p id="cycle">Oczekuję na pierwszy odczyt…</p></div>
+          <div class="tools">
+            <div class="filters" role="group" aria-label="Filtr stanowisk">
+              <button data-filter="all" aria-pressed="true">Wszystkie</button>
+              <button data-filter="attention" aria-pressed="false">Uwaga</button>
+              <button data-filter="working" aria-pressed="false">Pracują</button>
+            </div>
+            <button id="reportAll" class="btn secondary">Raporty wszystkich</button>
+          </div>
+        </div>
+        <div class="scan-track"><span id="scanProgress"></span></div>
+        <div id="tiers"></div>
+        <div class="legend"><span><i class="d running"></i> Praca</span><span><i class="d limited"></i> Limit / rozruch</span><span><i class="d warm"></i> Uwaga termiczna</span><span><i class="d offline"></i> Brak odczytu / stop</span><span><i class="d empty"></i> Wolne</span></div>
+      </div>
+      <aside class="detail" aria-label="Szczegóły telefonu">
+        <div class="detail-top"><div><p>Telefon</p><h2 id="detailTitle">—</h2></div><div id="detailBadge"></div></div>
+        <div id="detailBody"><p class="muted">Wybierz stanowisko, aby wyświetlić szczegóły i raport.</p></div>
+        <button id="reportOne" class="btn secondary full" disabled>Pobierz raport logów</button>
+        <div id="reportBody" class="report"></div>
+      </aside>
+    </section>
+    <footer><span>Terra Android v0.4 / v0.6 · SSH 8022 · odświeżanie bez ADB</span><span id="footStatus">Panel v0.2</span></footer>
+  </main>
+</body>
+</html>

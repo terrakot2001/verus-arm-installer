@@ -1,0 +1,51 @@
+test_fake_miner (__main__.Compatibility.test_fake_miner) ... [Terra Android] worker=1; started 1 threads, PID=10
+ok
+test_panel_active (__main__.Compatibility.test_panel_active) ... ok
+test_panel_unsafe (__main__.Compatibility.test_panel_unsafe) ... ok
+test_panel_v04 (__main__.Compatibility.test_panel_v04) ... ok
+test_panel_v06 (__main__.Compatibility.test_panel_v06) ... ok
+test_report_cpu (__main__.Compatibility.test_report_cpu) ... ok
+test_battery_power (__main__.Policy.test_battery_power) ... ok
+test_disarm_running (__main__.Policy.test_disarm_running) ... ok
+test_disarmed (__main__.Policy.test_disarmed) ... ok
+test_missing_sensor (__main__.Policy.test_missing_sensor) ... ok
+test_repeated_timeout_cap (__main__.Policy.test_repeated_timeout_cap) ... ok
+test_start_ramp (__main__.Policy.test_start_ramp) ... ok
+test_thermal (__main__.Policy.test_thermal) ... ok
+test_bad_bat (__main__.Sensor.test_bad_bat) ... ok
+test_battery (__main__.Sensor.test_battery) ... ok
+test_hal (__main__.Sensor.test_hal) ... ok
+test_hal_invalid (__main__.Sensor.test_hal_invalid) ... ok
+test_sample (__main__.Sensor.test_sample) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.008s
+
+OK
+test_api (__main__.HTTPTest.test_api) ... ok
+test_demo (__main__.IntegrationTest.test_demo) ... ok
+test_fake_script_real_mode (__main__.IntegrationTest.test_fake_script_real_mode) ... ok
+test_registry (__main__.IntegrationTest.test_registry) ... ok
+test_timeout_and_allowlist (__main__.IntegrationTest.test_timeout_and_allowlist) ... ok
+test_bad_values (__main__.ParserTest.test_bad_values) ... ok
+test_hostkey (__main__.ParserTest.test_hostkey) ... ok
+test_limited (__main__.ParserTest.test_limited) ... ok
+test_offline_not_stopped (__main__.ParserTest.test_offline_not_stopped) ... ok
+test_ramp (__main__.ParserTest.test_ramp) ... ok
+test_report (__main__.ParserTest.test_report) ... ok
+test_running (__main__.ParserTest.test_running) ... ok
+test_service_down (__main__.ParserTest.test_service_down) ... ok
+test_stale (__main__.ParserTest.test_stale) ... ok
+test_stop (__main__.ParserTest.test_stop) ... ok
+test_unknown (__main__.ParserTest.test_unknown) ... ok
+test_warm (__main__.ParserTest.test_warm) ... ok
+test_worker_mismatch (__main__.ParserTest.test_worker_mismatch) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.859s
+
+OK
+Frontend: 20 kart, 3 poziomy, wybór i raport OK (symulowany DOM).
+
+Shell syntax: PASS
+Accelerated local controller loop, actual fake sleep process: observe -> arm -> sensor loss -> recover -> disarm: PASS

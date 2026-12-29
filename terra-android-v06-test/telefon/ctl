@@ -1,0 +1,158 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Control only the service managed by this installer.
+set -Eeuo pipefail
+base="$HOME/verus-android"
+source "$base/config"
+export SVDIR="$PREFIX/var/service" LOGDIR="$PREFIX/var/log"
+service="$SVDIR/verus-android"
+log="$LOGDIR/sv/verus-android/current"
+export PATH="$PREFIX/bin:$PATH"
+
+lock_busy() {
+  local rc=0
+  flock -n -E 42 "$base/miner.lock" true || rc=$?
+  [[ $rc -eq 42 ]]
+}
+running_controller() {
+  local status pid exe expected
+  status=$(sv status "$service" 2>/dev/null) || return 1
+  status=${status%%;*}
+  [[ $status =~ ^run:.*\(pid[[:space:]]+([0-9]+)\) ]] || return 1
+  pid=${BASH_REMATCH[1]}
+  lock_busy || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  # The same-UID /proc link is normally readable; lock and runit are
+  # still useful when an Android build denies access to /proc/PID/exe.
+  exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
+  expected=$(readlink -f "$PYTHON")
+  [[ -z $exe || $exe == "$expected" ]] || return 1
+  "$PYTHON" -c 'import json,sys,time; s=json.load(open(sys.argv[1])); sys.exit(0 if s.get("controller_pid")==int(sys.argv[2]) and 0 <= time.time()-s.get("updated_at",0) <= 15 and s.get("release")=="0.6" and s.get("reason")!="CONTROLLER_STOPPED" else 1)' "$base/status.json" "$pid" 2>/dev/null
+}
+start() {
+  [[ -f $service/run ]] || { echo 'Brak uslugi.' >&2; return 1; }
+  if [[ -e $service/down ]] && lock_busy; then
+    echo 'Miner jest uruchomiony recznie. Najpierw zatrzymaj poprzedni test (Ctrl+C).' >&2
+    return 1
+  fi
+  termux-wake-lock || { echo 'Nie udalo sie uzyskac Wake Lock.' >&2; return 1; }
+  # The installer runs before a fresh login shell, so start runit now.
+  set +u
+  . "$PREFIX/etc/profile.d/start-services.sh"
+  set -u
+  local ready=0
+  for ((i=0;i<20;i++)); do
+    if sv status "$service" >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+  done
+  if (( ! ready )); then
+    touch "$service/down"
+    if ! lock_busy && { [[ ! -d "$SVDIR/verus-farm-ssh" ]] || [[ -e "$SVDIR/verus-farm-ssh/down" ]]; }; then termux-wake-unlock || true; fi
+    echo 'Nadzorca uslug nie odpowiada. Otworz ponownie Termux i wykonaj ~/verus-android/ctl start.' >&2
+    return 1
+  fi
+  if ! sv-enable verus-android; then
+    touch "$service/down"
+    sv -w 15 down "$service" || true
+    if ! lock_busy && { [[ ! -d "$SVDIR/verus-farm-ssh" ]] || [[ -e "$SVDIR/verus-farm-ssh/down" ]]; }; then termux-wake-unlock || true; fi
+    echo 'Nie udalo sie wlaczyc uslugi.' >&2
+    return 1
+  fi
+  # runit first runs a 10 s restart delay. Require an actual thermal controller
+  # process holding the lock and publishing fresh status for two consecutive checks.
+  for ((i=0;i<40;i++)); do
+    if running_controller; then
+      sleep 3
+      if running_controller; then
+        printf 'Kontroler workera %s dziala. Autostart kontrolera wlaczony; miner wymaga uzbrojenia i poprawnych czujnikow.\n' "$WORKER"
+        cat "$base/status.json"
+        sv status "$service"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  touch "$service/down"
+  sv -w 15 down "$service" || true
+  if ! lock_busy && { [[ ! -d "$SVDIR/verus-farm-ssh" ]] || [[ -e "$SVDIR/verus-farm-ssh/down" ]]; }; then termux-wake-unlock || true; fi
+  echo 'Kontroler nie wystartowal stabilnie. Wylaczono autostart.' >&2
+  [[ ! -f $log ]] || tail -n 25 "$log" >&2
+  return 1
+}
+stop() {
+  rm -f "$base/armed"
+  touch "$service/down"
+  if sv -w 15 down "$service"; then
+    # This is an app-wide Termux wake lock. Release only if no
+    # foreground copy of our miner is still running.
+    if ! lock_busy && { [[ ! -d "$SVDIR/verus-farm-ssh" ]] || [[ -e "$SVDIR/verus-farm-ssh/down" ]]; }; then termux-wake-unlock || true; fi
+    echo 'Miner zatrzymany; autostart wylaczony.'
+  else
+    echo 'Nie potwierdzono zatrzymania procesu; autostart wylaczony.' >&2
+    return 1
+  fi
+}
+# Safety: arm manually in a trusted local Termux session, never through farm-access.
+arm() {
+  [[ ! -e $base/armed ]] || { echo "Juz uzbrojony."; return 1; }
+  running_controller || { echo "Najpierw ctl start."; return 1; }
+  "$PYTHON" - "$base/status.json" <<'PYARM'
+import json,sys,time
+p=json.load(open(sys.argv[1]))
+if p.get("reason")!="OBSERVE_ONLY" or p.get("good_samples",0)<3 or not 0<=time.time()-p.get("updated_at",0)<=12:
+    raise SystemExit("Brak trzech poprawnych, chlodnych prob; nie uzbrajam.")
+print("CPU",p["temperature_cpu_c"],"BAT",p["temperature_bat_c"])
+PYARM
+  echo "Tylko sprawna bateria, stabilne zasilanie i niezaleznie zweryfikowany czujnik. Pracuj pod nadzorem."
+  echo "Uzbrojenie pozostaje po restarcie Androida; ctl disarm/stop usuwa je."
+  read -rp "Uzbroic (TAK)? " answer
+  [[ $answer == TAK ]] || return 1
+  running_controller || { echo "Kontroler nie jest aktualny."; return 1; }
+  "$PYTHON" - "$base/status.json" <<'PYARM'
+import json,sys,time
+p=json.load(open(sys.argv[1]))
+if p.get("reason")!="OBSERVE_ONLY" or p.get("good_samples",0)<3 or not 0<=time.time()-p.get("updated_at",0)<=12:
+    raise SystemExit("Nieaktualne/niepoprawne probki; nie uzbrajam.")
+PYARM
+  touch "$base/armed"
+}
+disarm() {
+  rm -f "$base/armed"
+  # An explicit disarm must be followed by verified zero threads.
+  for ((i=0;i<25;i++)); do
+    if [[ -e $service/down ]] && ! lock_busy; then echo "Rozbrojono; usluga zatrzymana."; return 0; fi
+    if "$PYTHON" - "$base/status.json" <<'PYDISARM'
+import json,sys,time
+try: p=json.load(open(sys.argv[1]))
+except (OSError,ValueError): sys.exit(1)
+sys.exit(0 if 0<=time.time()-p.get("updated_at",0)<=12 and p.get("active_threads")==0 and p.get("miner_pid") is None and p.get("armed") is False else 1)
+PYDISARM
+    then echo "Rozbrojono; potwierdzono 0 watkow."; return 0; fi
+    sleep 1
+  done
+  echo "Usunieto zgode, ale brak potwierdzenia zatrzymania; wykonaj ctl stop i sprawdz procesy." >&2
+  return 1
+}
+set_limit() {
+  [[ $# == 1 && $1 =~ ^[1-8]$ ]] || { echo "ctl limit 1..8"; return 2; }
+  [[ ! -e $base/armed && -e $service/down ]] && ! lock_busy || { echo "Najpierw ctl stop."; return 1; }
+  sed -E "s/^THREADS=.*/THREADS=$1/;s/^INITIAL=.*/INITIAL=1/" "$base/config" > "$base/config.new"
+  chmod 600 "$base/config.new"; mv "$base/config.new" "$base/config"
+  echo "Limit ustawiono. Ponow ctl start; nadal rozbrojony."
+}
+case "${1:-status}" in
+  start) start ;;
+  arm) arm ;;
+  disarm) disarm ;;
+  limit) shift; set_limit "$@" ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status)
+    printf 'Terra Android v0.6 | Worker: %s | Maks. watki: %s | Pool: %s\n' "$WORKER" "$THREADS" "$POOL"
+    if [[ -e $service/down ]]; then echo 'Autostart: OFF'; else echo 'Autostart: ON'; fi
+    sv status "$service"
+    if [[ -f $base/status.json ]]; then "$PYTHON" -m json.tool "$base/status.json"; else echo "Brak raportu kontrolera."; fi
+    ;;
+  log) exec tail -n 30 -F "$log" ;;
+  report) exec "$PYTHON" "$base/report.py" "$LOGDIR/sv/verus-android" ;;
+  *) echo 'Uzycie: ctl start|stop|restart|status|log|report|arm|disarm|limit' >&2; exit 2 ;;
+esac
