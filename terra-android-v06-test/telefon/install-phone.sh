@@ -5,10 +5,15 @@ umask 077
 fail(){ echo "BLAD: $*" >&2; exit 1; }
 [[ ${PREFIX:-} == /data/data/com.termux/files/usr && ${HOME:-} == /data/data/com.termux/files/home ]] || fail 'Uruchom w aplikacji Termux.'
 (( EUID != 0 )) || fail 'Nie uruchamiaj jako root.'
-[[ $(/system/bin/getprop ro.product.device) == a20e && $(/system/bin/getprop ro.build.version.release) == 13 ]] || fail 'Profil testowy tylko dla SM-A202F, Android 13.'
-[[ $(dpkg --print-architecture) == aarch64 ]] || fail 'Wymagany ARM64.'
 src=$(cd -- "$(dirname -- "$0")" && pwd)
-[[ -r $src/worker && -r $src/farm-key.pub && -r $src/expected-serial ]] || fail 'Brak plikow z prepare.'
+[[ -r $src/worker && -r $src/farm-key.pub && -r $src/expected-serial && -r $src/expected-firmware ]] || fail 'Brak plikow z prepare.'
+(cd "$src"; sha256sum -c SHA256SUMS) || fail 'Niekompletna paczka.'
+source "$src/device-check.sh"
+prop(){ /system/bin/getprop "$1"; }
+terra_device_ok "$(prop ro.build.version.sdk)" "$(prop ro.product.model)" "$(prop ro.product.vendor.model)" "$(prop ro.product.device)" "$(prop ro.product.vendor.device)" "$(prop ro.product.cpu.abilist)" ||
+  fail 'Niepotwierdzony A20e/Android 13/ARM64.'
+[[ $(dpkg --print-architecture) == aarch64 ]] || fail 'Wymagany Termux ARM64.'
+[[ $(prop ro.build.fingerprint) == "$(cat "$src/expected-firmware")" ]] || fail 'Firmware zmienilo sie po przygotowaniu.'
 worker=$(cat "$src/worker")
 pub=$(cat "$src/farm-key.pub")
 expected=$(cat "$src/expected-serial")
@@ -26,21 +31,55 @@ done
 for name in ccminer primo primo-arm-miner; do
   ! pgrep -x "$name" >/dev/null 2>&1 || fail "Dziala miner $name."
 done
-for cmd in python3 curl flock sv sv-enable sshd termux-battery-status termux-wake-lock; do
-  command -v "$cmd" >/dev/null || fail "Brak $cmd; zainstaluj zaleznosci."
-done
-[[ -x $PREFIX/share/termux-services/svlogger ]] || fail 'Brak loggera termux-services.'
-python3 "$src/controller.py" --check || fail 'Brak poprawnego odczytu czujnikow.'
-wallet='RDhezf1xGKWWG8dxMKRcUhF6E5JZe2Erox'
-pool='stratum+tcp://verus.farm:9999'
+wallet=${VERUS_WALLET:-RDhezf1xGKWWG8dxMKRcUhF6E5JZe2Erox}
+pool=${VERUS_POOL:-stratum+tcp://verus.farm:9999}
+[[ $wallet =~ ^R[1-9A-HJ-NP-Za-km-z]{33}$ && $pool =~ ^stratum\+tcp://[A-Za-z0-9.-]+:[0-9]+$ ]] || fail 'Niepoprawny portfel/pool.'
 echo "Worker $worker, serial $expected, pool $pool, publiczny adres $wallet; max 2, start 1."
-echo 'Instalacja nowego telefonu i oficjalnego minera Primo; miner nie bedzie uruchomiony.'
-read -rp 'Potwierdz dane i instalacje (TAK): ' answer
+echo "Firmware: $(prop ro.build.fingerprint)"
+echo 'Instaluje tylko na nowym telefonie, bez uruchamiania minera.'
+read -rp 'Potwierdz dane, zaleznosci i instalacje (TAK): ' answer
 [[ $answer == TAK ]] || exit 1
+# Install missing dependencies, do not upgrade unrelated packages.
+declare -a missing=()
+for spec in python:python3 curl:curl coreutils:timeout procps:pgrep util-linux:flock termux-services:sv openssh:sshd; do
+    command -v "${spec#*:}" >/dev/null || missing+=("${spec%:*}")
+done
+if (( ${#missing[@]} > 0 )); then
+    pkg update && pkg install -y "${missing[@]}" ca-certificates || fail 'Nie udalo sie zainstalowac zaleznosci.'
+fi
+for cmd in python3 curl flock sv sv-enable sshd termux-wake-lock service-daemon pgrep timeout; do
+  command -v "$cmd" >/dev/null || fail "Brak $cmd; sprawdz pakiety Termux."
+done
+for name in ccminer primo primo-arm-miner; do
+  ! pgrep -x "$name" >/dev/null 2>&1 || fail "Dziala miner $name."
+done
+python3 -c 'import sys; assert sys.version_info >= (3,10)'  || fail 'Wymagany Python >=3.10.'
+[[ -x $PREFIX/share/termux-services/svlogger ]] || fail 'Brak loggera termux-services.'
+# API is optional; use it only if native battery telemetry is not accessible.
+if ! command -v termux-battery-status >/dev/null; then
+    if /system/bin/pm path com.termux.api 2>/dev/null | grep -q '^package:'; then
+        pkg install -y termux-api || echo 'UWAGA: brak narzedzia API; proba natywnego odczytu baterii.'
+    fi
+fi
+# Do not replace a customized profile. Recognize package stock script or our exact guard.
+profile="$PREFIX/etc/profile.d/start-services.sh"
+backup="$profile.terra-original"
+[[ -f $profile && ! -L $profile ]] || fail 'Nieznany profil uslug Termux.'
+profile_sha=$(sha256sum "$profile" | awk '{print $1}')
+if ! cmp -s "$profile" "$src/guarded-services.sh"; then
+    canon=$(sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d;s/[[:space:]]//g' "$profile")
+    stock=$(printf '%s\n' 'exportSVDIR=$PREFIX/var/service' 'exportLOGDIR=$PREFIX/var/log' '(service-daemonstart>/dev/null2>&1&)')
+    [[ $canon == "$stock" && ! -e $backup && ! -L $backup ]] || fail 'Profil uslug niestandardowy; nie nadpisuje. Przeslij zawartosc start-services.sh.'
+fi
 work=$(mktemp -d "$HOME/.terra06.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/app/bin" "$work/service/log"
-for f in controller.py report.py ctl mine; do install -m 700 "$src/$f" "$work/app/$f"; done
+for f in controller.py report.py ctl mine guarded-services.sh; do install -m 700 "$src/$f" "$work/app/$f"; done
+python3 "$work/app/controller.py" --probe "$work/app/sensor-profile.json" || fail 'Brak trzech poprawnych odczytow. Jesli bateria niedostepna, zainstaluj Termux:API z tego samego zrodla oraz pkg install termux-api; otworz aplikacje i ponow. Nie uruchamiam minera.'
+# A new global binary may be installed by upstream. Never replace a known existing one.
+! command -v primo-arm-miner >/dev/null || fail 'Istnieje globalny Primo. Nie nadpisuje; potrzebna osobna migracja.'
+! command -v primo >/dev/null || fail 'Istnieje globalny Primo. Nie nadpisuje.'
+
 curl --proto '=https' --tlsv1.2 -fsSL --retry 2 https://primolab.dev/install.sh -o "$work/primo.sh"
 sh -n "$work/primo.sh"
 sha256sum "$work/primo.sh"
@@ -49,8 +88,12 @@ read -rp 'Uruchomic instalator Primo (TAK)? ' answer
 [[ $answer == TAK ]] || exit 1
 env -u PRIMO_DOWNLOAD_URL -u PRIMO_BASE_URL PRIMO_INSTALL_DIR="$work/app/bin" sh "$work/primo.sh"
 miner="$work/app/bin/primo-arm-miner"
-[[ -x $miner ]] || fail 'Brak binarium w oczekiwanym katalogu. Nie uruchamiam.'
-version_output=$("$miner" -V 2>&1) || fail 'Nie mozna sprawdzic wersji Primo.'
+if [[ ! -x $miner ]]; then
+    candidate=$(command -v primo-arm-miner || true)
+    [[ -n $candidate && -f $candidate && -x $candidate ]] || fail 'Brak binarium Primo. Nie uruchamiam.'
+    install -m 700 "$candidate" "$miner"
+fi
+version_output=$(timeout 10 "$miner" -V 2>&1) || fail 'Nie mozna sprawdzic wersji Primo.'
 echo "$version_output"
 [[ $version_output =~ ([0-9]+\.[0-9]+\.[0-9]+) ]] || fail 'Nie rozpoznano wersji.'
 dpkg --compare-versions "${BASH_REMATCH[1]}" ge 1.1.1 || fail 'Wymagane Primo >=1.1.1.'
@@ -71,13 +114,22 @@ cat > "$work/boot" <<'BOOT'
 termux-wake-lock || exit 1
 . "$PREFIX/etc/profile.d/start-services.sh"
 BOOT
-touch "$work/app/.managed-v06"
+touch "$work/app/.managed-v06" "$work/app/.managed-android13-r2"
 chmod 700 "$work/service/run" "$work/boot"
 bash -n "$work/app/ctl"; bash -n "$work/app/mine"; sh -n "$work/service/run"; sh -n "$work/boot"
 python3 -m py_compile "$work/app/controller.py" "$work/app/report.py"
 # Confirm sensor access once more before placing files.
-python3 "$work/app/controller.py" --check || fail 'Odczyt przestal dzialac.'
+python3 "$work/app/controller.py" --check-profile "$work/app/sensor-profile.json" || fail 'Odczyt przestal dzialac.'
 mkdir -p "$PREFIX/var/service" "$HOME/.termux/boot"
+# Save original profile and replace atomically only on a fresh install.
+[[ $(sha256sum "$profile" | awk '{print $1}') == "$profile_sha" ]] || fail 'Profil zmienil sie podczas instalacji; nie nadpisuje.'
+if ! cmp -s "$profile" "$src/guarded-services.sh"; then
+    (set -o noclobber; cat "$profile" > "$backup") || fail 'Konflikt kopii profilu.'
+    tmp_profile=$(mktemp "$PREFIX/etc/profile.d/.terra-XXXXXXXX")
+    install -m 644 "$src/guarded-services.sh" "$tmp_profile"
+    bash -n "$tmp_profile"; sh -n "$tmp_profile"
+    mv -T "$tmp_profile" "$profile"
+fi
 # Initially DOWN, no armed marker. Never overwrite.
 mv -Tn "$work/app" "$base"; [[ ! -e $work/app ]] || fail 'Konflikt katalogu.'
 mv -Tn "$work/service" "$service"; [[ ! -e $work/service ]] || fail 'Konflikt uslugi.'
@@ -87,5 +139,7 @@ mv -Tn "$work/boot" "$boot"; [[ ! -e $work/boot ]] || fail 'Konflikt boot.'
 bash "$src/farm-access.sh" phone "$worker" "$pub" || fail 'Kontroler jest rozbrojony, ale instalacja SSH nie powiodla sie.'
 [[ ! -e "$HOME/farm-access.sh" ]] && install -m 700 "$src/farm-access.sh" "$HOME/farm-access.sh" || true
 echo '=== STATUS: BEZ KOPANIA ==='
+echo 'Zachowano profil czujnikow i kopie start-services.sh. Po restarcie wymagana jest nowa zgoda arm.'
+
 "$base/ctl" status
 echo 'Porownaj odcisk klucza hosta z komunikatu SSH i zarejestruj telefon na PC (farm-access.sh register).'
