@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Terra Farm Panel v0.3 — read-only viewer for Terra Android v0.4 and v0.6."""
+"""Terra Farm Panel v0.4 — read-only viewer for Terra Android v0.4 and v0.6."""
 import argparse
 import concurrent.futures
 import copy
@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-VERSION = "0.3"
+VERSION = "0.4"
 ROOT = Path(__file__).resolve().parent
 STALE_SECONDS = 90
 FUTURE_SECONDS = 60
@@ -157,16 +157,30 @@ def parse_status(worker, code, output, now=None):
         else:
             clean[field] = safe_text(value) if value is not None else None
     if head[1] == "0.6":
-        # Do not relabel or fabricate AP for crDroid CPU0/CPU1.
-        if clean.get("temperature_source") not in ("HAL_CPU0_CPU1", None):
+        # Old v0.6 CPU0/CPU1 and new inventory-based HAL reports.
+        source=clean.get("temperature_source")
+        if source not in ("HAL_CPU0_CPU1","HAL_CPU_TYPED",None):
             return finish("unknown", "Nieznane zrodlo temperatury v0.6.")
         clean["temperature_control_c"] = clean["temperature_cpu_c"]
         clean["temperature_label"] = "CPU"
-        if clean["temperature_cpu_c"] is not None and (
-            clean.get("temperature_source") != "HAL_CPU0_CPU1" or
-            clean.get("temperature_cpu0_c") is None or clean.get("temperature_cpu1_c") is None or
-            abs(clean["temperature_cpu_c"] - max(clean["temperature_cpu0_c"],clean["temperature_cpu1_c"])) > 0.1):
-            return finish("unknown", "Niespojny raport CPU0/CPU1.")
+        readings=raw.get("cpu_sensors")
+        if source=="HAL_CPU_TYPED" or readings is not None:
+            if (not isinstance(readings,dict) or not 1<=len(readings)<=64 or
+                any(not isinstance(k,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/ -]{0,79}",k)
+                    or not finite(v) or not 5<=v<=120 for k,v in readings.items())):
+                if not (source is None and readings=={} and clean["temperature_cpu_c"] is None):
+                    return finish("unknown","Nieprawidlowa lista czujnikow CPU.")
+            elif (clean["temperature_cpu_c"] is None or
+                  abs(clean["temperature_cpu_c"]-max(readings.values()))>0.1):
+                return finish("unknown","Niespojny maksymalny odczyt CPU.")
+            clean["cpu_sensors"]=readings
+        elif clean["temperature_cpu_c"] is not None and (
+            source != "HAL_CPU0_CPU1" or clean["temperature_cpu0_c"] is None or
+            clean["temperature_cpu1_c"] is None or
+            abs(clean["temperature_cpu_c"]-max(clean["temperature_cpu0_c"],clean["temperature_cpu1_c"]))>0.1):
+            return finish("unknown","Niespojny raport CPU0/CPU1.")
+        clean["battery_source"]=raw.get("battery_source") if raw.get("battery_source") in ("DUMPSYS_BATTERY","TERMUX_API") else None
+        clean["installer_revision"]=safe_text(raw.get("installer_revision"),40) if raw.get("installer_revision") else None
         clean["armed"] = raw.get("armed") if type(raw.get("armed")) is bool else None
         for field in ("powered", "battery_good"):
             clean[field] = raw.get(field) if type(raw.get(field)) is bool else None
