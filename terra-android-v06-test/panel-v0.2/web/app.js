@@ -132,7 +132,8 @@ function renderDetail(){
     if(s?.release==="0.6"){
       body.append(info([["Uzbrojony",yesNo(s.armed)],["Zasilanie zewnętrzne",yesNo(s.powered)],
         ["Stan baterii (HAL)",yesNo(s.battery_good)],["Naładowanie",s.battery_level==null?"—":s.battery_level+"%"],
-        ["CPU0",temp(s.temperature_cpu0_c)],["CPU1",temp(s.temperature_cpu1_c)],
+        ["Źródło BAT",str(s.battery_source)],["Profil",str(s.installer_revision)],
+        ...Object.entries(s.cpu_sensors??{CPU0:s.temperature_cpu0_c,CPU1:s.temperature_cpu1_c}).map(([k,v])=>[k,temp(v)]),
         ["Poprawne próbki",str(s.good_samples)]]));
     }
     if(r.state){const details=el("div","reason");details.append(el("b","","Powód: "),document.createTextNode(str(r.state.reason)),el("br"),el("b","","Limit: "),document.createTextNode(str(r.state.cap_reason)));if(r.state.sensor_error){details.append(el("br"),document.createTextNode(str(r.state.sensor_error)))}body.append(details)}
