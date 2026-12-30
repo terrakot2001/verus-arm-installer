@@ -70,13 +70,13 @@ def main():
             if APP.exists() or APP.is_symlink():raise GuardError('Konflikt katalogu.')
             os.rename(work,APP);app_created=True
         # Absolute path, no shell. A user service without any privilege escalation.
-        if any(c in str(APP) for c in ('\n','\r','"','%','\\')):raise GuardError('Nietypowa ścieżka.')
+        if any(c.isspace() for c in str(APP)) or any(c in str(APP) for c in ('\n','\r','"','%','\\')):raise GuardError('Nietypowa ścieżka.')
         service=f'''[Unit]
 Description=Terra SBC R1 adaptive Verus miner (rspi2)
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 "{APP}/controller.py"
-WorkingDirectory="{APP}"
+WorkingDirectory={APP}
 Restart=on-failure
 RestartSec=10
 KillMode=control-group
@@ -113,4 +113,8 @@ WantedBy=default.target
 if __name__=='__main__':
     try:main()
     except (OSError,ValueError,subprocess.SubprocessError,KeyboardInterrupt) as e:
-        print('BLAD:',e,file=sys.stderr);sys.exit(1)
+        print('BLAD:',e,file=sys.stderr)
+        if isinstance(e,subprocess.CalledProcessError):
+            for output in (e.stdout,e.stderr):
+                if output:print(output.decode(errors='replace') if isinstance(output,bytes) else output,file=sys.stderr)
+        sys.exit(1)
